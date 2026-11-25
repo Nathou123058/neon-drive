@@ -1,0 +1,1232 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Neon Drive</title>
+<style>
+  :root { --a: #b026ff; --c: #00e5ff; --p: #ff2bd6; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #030008; }
+  canvas { position: absolute; left: 0; top: 0; display: block; }
+  #sun { will-change: transform; transform-origin: 50% 50%; }
+  #scan {
+    position: absolute; inset: 0; pointer-events: none;
+    background: repeating-linear-gradient(to bottom, rgba(0,0,0,.18) 0 1px, transparent 1px 3px);
+  }
+  #vig {
+    position: absolute; inset: 0; pointer-events: none;
+    background-image: radial-gradient(ellipse at 50% 50%, transparent 58%, rgba(0,0,0,.5) 100%);
+    background-repeat: repeat-x;
+  }
+
+  /* ---------- HUD ---------- */
+  #hud {
+    position: absolute; transform: translateX(-50%); text-align: center;
+    color: #f4eaff; font-family: Bahnschrift, "Segoe UI", sans-serif;
+    pointer-events: none; user-select: none; white-space: nowrap;
+  }
+  #hud.off { display: none; }
+  .ring { position: absolute; left: 50%; top: 50%; pointer-events: none; }
+  .ring svg { display: block; }
+  #ring1 { animation: spin 70s linear infinite; }
+  #ring2 { animation: spin 45s linear infinite reverse; }
+  @keyframes spin { from { transform: translate(-50%,-50%) rotate(0deg); } to { transform: translate(-50%,-50%) rotate(360deg); } }
+
+  #top {
+    position: relative; font-size: 17px; letter-spacing: 9px; color: var(--c);
+    text-shadow: 0 0 10px var(--c); opacity: .9;
+  }
+  #top .caret { display: inline-block; width: 10px; height: 16px; margin-left: 4px; vertical-align: -2px;
+    background: var(--c); box-shadow: 0 0 8px var(--c); animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  #clockwrap { position: relative; display: inline-flex; align-items: flex-start; margin-top: 6px; }
+  #clock {
+    position: relative; font-size: 168px; font-weight: 600; line-height: 1; letter-spacing: 4px;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 0 14px var(--a), 0 0 38px var(--a), 0 0 80px rgba(176,38,255,.55);
+  }
+  #clock::before, #clock::after {
+    content: attr(data-t); position: absolute; left: 0; top: 0; width: 100%;
+    text-shadow: none; opacity: 0;
+  }
+  #clock::before { color: var(--c); animation: g1 8s infinite steps(1); }
+  #clock::after  { color: var(--p); animation: g2 8s infinite steps(1); }
+  @keyframes g1 {
+    0%, 91%, 100% { opacity: 0; transform: none; clip-path: inset(0 0 0 0); }
+    92% { opacity: .85; transform: translate(-9px,0); clip-path: inset(12% 0 62% 0); }
+    94% { opacity: .85; transform: translate(7px,0);  clip-path: inset(58% 0 18% 0); }
+    96% { opacity: .85; transform: translate(-5px,0); clip-path: inset(32% 0 44% 0); }
+    97% { opacity: 0; }
+  }
+  @keyframes g2 {
+    0%, 92%, 100% { opacity: 0; transform: none; clip-path: inset(0 0 0 0); }
+    93% { opacity: .8; transform: translate(8px,0);  clip-path: inset(70% 0 8% 0); }
+    95% { opacity: .8; transform: translate(-6px,0); clip-path: inset(5% 0 75% 0); }
+    97% { opacity: 0; }
+  }
+  #sec {
+    font-size: 40px; font-weight: 300; margin: 18px 0 0 14px; color: var(--c);
+    font-variant-numeric: tabular-nums; text-shadow: 0 0 12px var(--c);
+  }
+  #bar { position: relative; height: 3px; margin: 10px auto 0; width: 560px; background: rgba(255,255,255,.08); overflow: hidden; }
+  #bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0;
+    background: linear-gradient(90deg, var(--a), var(--c)); box-shadow: 0 0 12px var(--c); transition: width .9s linear; }
+  #date { margin-top: 14px; font-size: 26px; letter-spacing: 10px; font-weight: 300; color: #e6d4ff; text-shadow: 0 0 10px var(--a); }
+  #title {
+    margin-top: 16px; font-size: 22px; letter-spacing: 12px; font-weight: 600; color: transparent;
+    -webkit-text-stroke: 1px var(--c); text-shadow: 0 0 14px rgba(0,229,255,.6);
+  }
+  #title::before, #title::after { content: ""; display: inline-block; width: 70px; height: 1px; vertical-align: middle; margin: 0 18px;
+    background: linear-gradient(90deg, transparent, var(--c)); }
+  #title::after { background: linear-gradient(90deg, var(--c), transparent); }
+  #eq { position: relative; display: block; margin: 16px auto 0; }
+</style>
+</head>
+<body>
+<canvas id="bg"></canvas>
+<canvas id="sun"></canvas>
+<canvas id="front"></canvas>
+<canvas id="lights"></canvas>
+<canvas id="fx"></canvas>
+
+<div id="hud">
+  <div class="ring" id="ring1"></div>
+  <div class="ring" id="ring2"></div>
+  <div id="top">SYSTÈME EN LIGNE<span class="caret"></span></div>
+  <div id="clockwrap"><div id="clock" data-t="00:00">00:00</div><div id="sec">00</div></div>
+  <div id="bar"><i></i></div>
+  <div id="date">—</div>
+  <div id="title">NEON // PLAYER ONE</div>
+  <canvas id="eq"></canvas>
+</div>
+
+
+<div id="err" style="position:absolute;left:2000px;top:600px;color:#f55;font:14px monospace;z-index:9;white-space:pre"></div>
+<script>
+window.onerror = (m, s, l, c) => { const e = document.getElementById("err"); if (e) e.textContent += `${m} @${l}:${c}\n`; };
+</script>
+<script>
+"use strict";
+/* ============================================================
+   Neon Drive — fond d'écran animé pour Lively Wallpaper
+   Conçu pour 2 écrans en mode "étendu" (3840x1080),
+   s'adapte aussi à un seul écran.
+   ============================================================ */
+
+const P = {
+  speed: 1, sunPos: 75, title: "NEON // PLAYER ONE",
+  showHud: true, showCity: true, showFights: true, showTraffic: true, mirror: true, fps: 30,
+  accent: "#b026ff", cyan: "#00e5ff", pink: "#ff2bd6"
+};
+
+const $ = id => document.getElementById(id);
+const cBg = $("bg"), cSun = $("sun"), cFront = $("front"), cFx = $("fx"), cEq = $("eq");
+const xBg = cBg.getContext("2d"), xSun = cSun.getContext("2d"), xFront = cFront.getContext("2d"),
+      xFx = cFx.getContext("2d"), xEq = cEq.getContext("2d");
+
+/* ---------- utilitaires ---------- */
+function rgb(hex) { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+function rgba(hex, a) { const [r, g, b] = rgb(hex); return `rgba(${r},${g},${b},${a})`; }
+function mulberry32(s) { return function () { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+
+/* ---------- géométrie ---------- */
+let W, H, dpr, N, sw, horizon, sunX, sunY, R, hudX, cityA, cityB;
+let stars = [], twinkles = [], antennas = [], windows = [], particles = [], shooters = [];
+let sunSprite = null, sunSize = 0;
+
+function layout() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  for (const c of [cBg, cSun, cFront, cFx]) { if (c === cSun) continue; c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+    c.style.width = W + "px"; c.style.height = H + "px"; }
+  for (const x of [xBg, xFront, xFx]) x.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  N = Math.max(1, Math.round(W / (H * 16 / 9)));   // nombre d'écrans
+  sw = W / N;
+  horizon = Math.round(H * 0.63);
+  R = Math.min(sw, H) * 0.27;
+  if (N >= 2 && P.mirror) {          // ville + horloge à gauche, soleil + montagnes à droite
+    sunX = W - sw * (P.sunPos / 100);
+    hudX = sw * .5;
+    cityA = sw * .02; cityB = sw * .98;
+  } else if (N >= 2) {
+    sunX = sw * (P.sunPos / 100);
+    hudX = sw * 1.5;
+    cityA = sw * 1.02; cityB = sw * 1.98;
+  } else {
+    sunX = W * 0.36;
+    hudX = W * 0.76;
+    cityA = W * 0.56; cityB = W * 0.99;
+  }
+  sunY = horizon - R * 0.38;
+
+  const hud = $("hud");
+  hud.style.left = hudX + "px";
+  hud.style.top = Math.round(H * (N >= 2 ? 0.075 : 0.06)) + "px";
+  hud.style.zoom = clamp(H / 1080, 0.5, 2);
+}
+
+/* ---------- lignes de balayage + vignette, dessinées une seule fois ---------- */
+function bakeOverlay(c, atop) {
+  c.save();
+  if (atop) c.globalCompositeOperation = "source-atop";
+  c.fillStyle = "rgba(0,0,0,.16)";
+  for (let y = 0; y < H; y += 3) c.fillRect(0, y, W, 1);
+  for (let i = 0; i < N; i++) {
+    const cx = sw * i + sw / 2, cy = H / 2, r = Math.hypot(sw, H) / 2;
+    const g = c.createRadialGradient(cx, cy, r * .55, cx, cy, r);
+    g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.5)");
+    c.fillStyle = g; c.fillRect(sw * i, 0, sw, H);
+  }
+  c.restore();
+}
+
+/* ---------- fond (ciel, étoiles, halos) ---------- */
+function buildBg() {
+  const c = xBg, rnd = mulberry32(1337);
+  c.clearRect(0, 0, W, H);
+  let g = c.createLinearGradient(0, 0, 0, horizon);
+  g.addColorStop(0, "#030008"); g.addColorStop(.55, "#0b0220"); g.addColorStop(1, "#1a0536");
+  c.fillStyle = g; c.fillRect(0, 0, W, horizon + 2);
+
+  // lueur à l'horizon
+  g = c.createLinearGradient(0, horizon - H * 0.34, 0, horizon);
+  g.addColorStop(0, rgba(P.accent, 0)); g.addColorStop(.7, rgba(P.accent, .22)); g.addColorStop(1, rgba(P.pink, .45));
+  c.fillStyle = g; c.fillRect(0, horizon - H * 0.34, W, H * 0.34 + 2);
+
+  // nébuleuses
+  for (let i = 0; i < 7 * N; i++) {
+    const x = rnd() * W, y = rnd() * horizon * 0.7, r = 300 + rnd() * 500;
+    const col = rnd() < .5 ? P.cyan : P.accent;
+    const rg = c.createRadialGradient(x, y, 0, x, y, r);
+    rg.addColorStop(0, rgba(col, .07 + rnd() * .05)); rg.addColorStop(1, rgba(col, 0));
+    c.fillStyle = rg; c.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+
+  // étoiles fixes
+  stars = []; twinkles = [];
+  const tints = ["#ffffff", "#d9f9ff", "#ffd9fb", "#e9d6ff"];
+  for (let i = 0; i < 260 * N; i++) {
+    const x = rnd() * W, y = rnd() * (horizon - H * 0.12);
+    if (Math.hypot(x - sunX, y - sunY) < R * 1.25) continue;
+    const s = { x, y, r: .4 + rnd() * 1.1, a: .25 + rnd() * .7, col: tints[(rnd() * 4) | 0], f: .5 + rnd() * 2.5, ph: rnd() * 6.28 };
+    if (i % 7 === 0) twinkles.push(s); else stars.push(s);
+  }
+  for (const s of stars) {
+    c.globalAlpha = s.a; c.fillStyle = s.col;
+    if (s.r < 1) c.fillRect(s.x, s.y, s.r * 1.6, s.r * 1.6);
+    else { c.beginPath(); c.arc(s.x, s.y, s.r, 0, 6.283); c.fill(); }
+  }
+  c.globalAlpha = 1;
+
+  // halo du soleil
+  const rg = c.createRadialGradient(sunX, sunY, R * .7, sunX, sunY, R * 2.8);
+  rg.addColorStop(0, rgba(P.pink, .38)); rg.addColorStop(.45, rgba(P.accent, .14)); rg.addColorStop(1, rgba(P.accent, 0));
+  c.fillStyle = rg; c.fillRect(sunX - R * 3, sunY - R * 3, R * 6, R * 6);
+  bakeOverlay(c, false);
+}
+
+/* ---------- soleil rétro (sprite + bandes animées) ---------- */
+function buildSun() {
+  sunSize = Math.ceil(R * 2 + 6);
+  cSun.width = Math.round(sunSize * dpr); cSun.height = Math.round(sunSize * dpr);
+  cSun.style.width = sunSize + "px"; cSun.style.height = sunSize + "px";
+  cSun.style.left = (sunX - sunSize / 2) + "px"; cSun.style.top = (sunY - sunSize / 2) + "px";
+  xSun.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  sunSprite = document.createElement("canvas");
+  sunSprite.width = cSun.width; sunSprite.height = cSun.height;
+  const s = sunSprite.getContext("2d"); s.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const m = sunSize / 2;
+  const g = s.createLinearGradient(0, m - R, 0, m + R);
+  g.addColorStop(0, "#ffe66b"); g.addColorStop(.42, "#ff5fd2"); g.addColorStop(1, P.accent);
+  s.fillStyle = g; s.beginPath(); s.arc(m, m, R, 0, 6.283); s.fill();
+  const ig = s.createRadialGradient(m, m - R * .3, R * .1, m, m, R);
+  ig.addColorStop(0, "rgba(255,255,255,.25)"); ig.addColorStop(1, "rgba(255,255,255,0)");
+  s.fillStyle = ig; s.beginPath(); s.arc(m, m, R, 0, 6.283); s.fill();
+}
+let sunPhase = 0;
+function drawSun(dt) {
+  sunPhase = (sunPhase + dt * 0.12 * P.speed) % 1;
+  const c = xSun, m = sunSize / 2;
+  c.globalCompositeOperation = "source-over";
+  c.clearRect(0, 0, sunSize, sunSize);
+  c.drawImage(sunSprite, 0, 0, sunSize, sunSize);
+  c.globalCompositeOperation = "destination-out";
+  const n = 8;
+  for (let i = 0; i < n; i++) {
+    const t = (i + sunPhase) / n;
+    const y = m - R * 0.32 + t * R * 0.72;
+    const h = 1 + t * R * 0.07;
+    c.fillRect(0, y, sunSize, h);
+  }
+  c.globalCompositeOperation = "source-over";
+}
+
+/* ---------- montagnes, ville, sol, grille fixe ---------- */
+function ridge(rnd, count, rough) {
+  const a = new Float32Array(count + 1);
+  a[0] = rnd(); a[count] = rnd();
+  for (let step = count; step > 1; step >>= 1) {
+    const half = step >> 1, amp = Math.pow(rough, Math.log2(count / step) + 1);
+    for (let i = half; i < count; i += step) a[i] = (a[i - half] + a[i + half]) / 2 + (rnd() - .5) * amp;
+  }
+  let mn = Infinity, mx = -Infinity; for (const v of a) { mn = Math.min(mn, v); mx = Math.max(mx, v); }
+  for (let i = 0; i <= count; i++) a[i] = (a[i] - mn) / (mx - mn || 1);
+  return a;
+}
+
+function drawRange(c, rnd, amp, fill, edge, inCity) {
+  const count = 1024, pts = ridge(rnd, count, .58), step = W / count;
+  const ys = [];
+  for (let i = 0; i <= count; i++) {
+    const x = i * step;
+    let h = amp * (.25 + .75 * pts[i]);
+    h *= .08 + .92 * smooth(R * .55, R * 1.9, Math.abs(x - sunX));   // vallée derrière le soleil
+    if (inCity && P.showCity) h *= 1 - .45 * smooth(cityA - 260, cityA + 40, x) * (1 - smooth(cityB - 40, cityB + 260, x));
+    ys.push(horizon - h);
+  }
+  c.beginPath(); c.moveTo(0, horizon);
+  for (let i = 0; i <= count; i++) c.lineTo(i * step, ys[i]);
+  c.lineTo(W, horizon); c.closePath();
+  const g = c.createLinearGradient(0, horizon - amp, 0, horizon);
+  g.addColorStop(0, fill[0]); g.addColorStop(1, fill[1]);
+  c.fillStyle = g; c.fill();
+
+  // arêtes lumineuses
+  c.beginPath(); c.moveTo(0, ys[0]);
+  for (let i = 1; i <= count; i++) c.lineTo(i * step, ys[i]);
+  c.strokeStyle = rgba(edge, .16); c.lineWidth = 6; c.stroke();
+  c.strokeStyle = rgba(edge, .75); c.lineWidth = 1.4; c.stroke();
+
+  // effet fil de fer
+  c.strokeStyle = rgba(edge, .10); c.lineWidth = 1;
+  for (let i = 8; i < count; i += 18) {
+    if (horizon - ys[i] < 14) continue;
+    c.beginPath(); c.moveTo(i * step, ys[i]); c.lineTo(i * step + (rnd() - .5) * 60, horizon); c.stroke();
+  }
+}
+
+/* ---------- ville : façades fixes + fenêtres vivantes ---------- */
+const WIN_COLS = [["#ffd27a", 35], ["#cfe9ff", 20], ["#00e5ff", 20], ["#ff4fd8", 15], ["#c77dff", 10]];
+const WIN_OFF = "#120630";
+let liveWins = [], signs = [], roofs = [], beams = [], globe = null, hero = null;
+let Lx0 = 0, Ly0 = 0, Lw = 0, Lh = 0;
+const cLights = $("lights");
+const xLights = cLights.getContext("2d");
+
+function pickCol(rnd) {
+  let r = rnd() * 100;
+  for (const [c, w] of WIN_COLS) { if ((r -= w) <= 0) return c; }
+  return WIN_COLS[0][0];
+}
+
+// façade d'un immeuble de premier plan ; ses fenêtres deviennent "vivantes"
+function frontBuilding(c, rnd, x, w, top, opts = {}) {
+  const g = c.createLinearGradient(0, top, 0, horizon);
+  g.addColorStop(0, "#0e0426"); g.addColorStop(1, "#06010f");
+  c.fillStyle = g; c.fillRect(x, top, w, horizon - top);
+  c.fillStyle = rgba(P.cyan, .45); c.fillRect(x, top, w, 1.5);
+
+  // enseigne verticale (katakana) sur la façade
+  let sign = null;
+  if (opts.sign) {
+    const sw2 = 24, sh2 = Math.min(150, (horizon - top) * .55);
+    sign = { type: "v", x: x + w - sw2 - 6, y: top + 14, w: sw2, h: sh2, col: rnd() < .5 ? P.pink : P.cyan,
+             text: ["ネオン街", "サイバー", "夜の街", "ラーメン"][signs.length % 4], on: true, t: 4 + rnd() * 10, fl: 0 };
+    signs.push(sign);
+  }
+  for (let wy = top + 10; wy < horizon - 14; wy += 16) {
+    for (let wx = x + 5; wx < x + w - 11; wx += 12) {
+      if (sign && wx + 7 > sign.x - 3 && wy < sign.y + sign.h + 4) continue;
+      const on = rnd() < .25;
+      liveWins.push({ x: wx, y: wy, w: 7, h: 10, on, col: pickCol(rnd), a: .5 + rnd() * .3,
+        tv: rnd() < .08, t: on ? 5 + rnd() * 90 : 3 + rnd() * 60, p: null, dirty: true });
+    }
+  }
+}
+
+function drawCity(c, rnd) {
+  antennas = []; liveWins = []; signs = []; roofs = []; beams = []; globe = null; hero = null;
+  if (!P.showCity) return;
+  const span = cityB - cityA, mid = (cityA + cityB) / 2;
+  // les immeubles sous l'horloge restent sous l'égaliseur
+  let capTop = -Infinity, capL = -1, capR = -1;
+  if (P.showHud) { const r = $("hud").getBoundingClientRect(); capTop = r.bottom + 18; capL = r.left - 40; capR = r.right + 40; }
+  const underHud = (x, w) => x + w > capL && x < capR;
+
+  // --- arrière-plan : immeubles hauts, petites fenêtres fixes ---
+  const backs = [];
+  let x = cityA + rnd() * 20;
+  while (x < cityB) {
+    const w = 34 + rnd() * 80;
+    const bell = 1 - Math.pow(Math.abs(x + w / 2 - mid) / (span / 2), 2) * .7;
+    let h = 90 + rnd() * H * .19 * bell;
+    if (underHud(x, w)) h = Math.min(h, horizon - capTop + 30);
+    const top = horizon - h;
+    const g = c.createLinearGradient(0, top, 0, horizon);
+    g.addColorStop(0, "#1a0838"); g.addColorStop(1, "#0b0320");
+    c.fillStyle = g; c.fillRect(x, top, w, h);
+    c.fillStyle = rgba(P.accent, .35); c.fillRect(x, top, w, 1.5);
+    for (let wy = top + 8; wy < horizon - 8; wy += 9)
+      for (let wx = x + 5; wx < x + w - 6; wx += 7)
+        if (rnd() < .12) { c.fillStyle = rgba(pickCol(rnd), (.35 + rnd() * .55) * .6); c.fillRect(wx, wy, 3, 4); }
+    if (h > H * .14 && rnd() < .5) {
+      const ax = x + w * (.3 + rnd() * .4), ah = 18 + rnd() * 46;
+      c.strokeStyle = "rgba(150,120,200,.5)"; c.lineWidth = 1.2;
+      c.beginPath(); c.moveTo(ax, top); c.lineTo(ax, top - ah); c.stroke();
+      antennas.push({ x: ax, y: top - ah, ph: rnd(), f: .6 + rnd() * .6 });
+    }
+    backs.push({ x, w, top });
+    x += w + 2 + rnd() * 18;
+  }
+  // projecteurs sur les 2 toits les plus hauts
+  backs.slice().sort((a, b) => a.top - b.top).slice(0, 2)
+    .forEach((b, i) => beams.push({ x: b.x + b.w / 2, y: b.top, base: -.25 + i * .5, ph: rnd() * 6, col: i ? P.cyan : P.pink }));
+
+  // --- tour du combat principal, au bord de la ville ---
+  // la tour se place du côté du soleil (à la jonction des deux écrans)
+  const towerEnd = sunX > cityB;
+  const tw = 210, tx = towerEnd ? cityB - 18 - tw : cityA + 18, ttop = Math.round(horizon - H * .30);
+  frontBuilding(c, rnd, tx, tw, ttop);
+  c.fillStyle = rgba(P.cyan, .9); c.fillRect(tx, ttop, 2, horizon - ttop); c.fillRect(tx + tw - 2, ttop, 2, horizon - ttop);
+  c.fillStyle = rgba(P.cyan, .15); c.fillRect(tx - 4, ttop, 10, horizon - ttop); c.fillRect(tx + tw - 6, ttop, 10, horizon - ttop);
+  c.strokeStyle = "rgba(160,130,220,.55)"; c.lineWidth = 1;                       // rambarde
+  c.beginPath(); c.moveTo(tx, ttop - 7); c.lineTo(tx + tw, ttop - 7); c.stroke();
+  for (let px = tx; px <= tx + tw; px += 15) { c.beginPath(); c.moveTo(px, ttop); c.lineTo(px, ttop - 7); c.stroke(); }
+  c.fillStyle = "#0a0320"; c.fillRect(tx + 6, ttop - 16, 22, 16); c.fillRect(tx + tw - 30, ttop - 12, 24, 12);   // blocs clim
+  hero = { cx: tx + tw / 2, gy: ttop, h: 54 };
+
+  // --- premier plan : immeubles à fenêtres vivantes ---
+  x = towerEnd ? cityA + rnd() * 10 : tx + tw + 4;
+  const xEnd = towerEnd ? tx - 4 : cityB;
+  let nSign = 0, nBill = 0;
+  while (x < xEnd - 30) {
+    const w = Math.min(40 + rnd() * 90, xEnd - x);
+    let h = 60 + rnd() * H * .17;
+    if (underHud(x, w)) h = Math.min(h, horizon - capTop);
+    const top = horizon - h;
+    const wantSign = nSign < 3 && w > 60 && h > 150 && rnd() < .4;
+    if (wantSign) nSign++;
+    frontBuilding(c, rnd, x, w, top, { sign: wantSign });
+
+    const free = !underHud(x, w) && !wantSign;
+    if (free && nBill < 2 && w > 80 && rnd() < .35) {              // panneau sur le toit
+      nBill++;
+      const bw = Math.min(w - 10, 96), bx = x + (w - bw) / 2, by = top - 34;
+      c.strokeStyle = "rgba(150,120,200,.6)"; c.lineWidth = 1.5;
+      c.beginPath(); c.moveTo(bx + 10, top); c.lineTo(bx + 10, by + 24); c.moveTo(bx + bw - 10, top); c.lineTo(bx + bw - 10, by + 24); c.stroke();
+      signs.push({ type: "h", x: bx, y: by, w: bw, h: 24, col: nBill === 1 ? P.cyan : P.pink,
+                   text: nBill === 1 ? "NEON" : "24H", on: true, t: 5 + rnd() * 10, fl: 0 });
+    } else if (free && w >= 80 && h > 90) {
+      roofs.push({ cx: x + w / 2, gy: top, h: 25, w });
+    } else if (free && !globe && h > 120 && x > mid) {
+      globe = { x: x + w / 2, y: top - 34, r: 20, top };
+    }
+    x += w + 2 + rnd() * 4;
+  }
+  if (!globe && roofs.length > 2) { const r = roofs.pop(); globe = { x: r.cx, y: r.gy - 34, r: 20, top: r.gy }; }
+  if (globe) {   // socle du globe
+    c.fillStyle = "#0a0320"; c.fillRect(globe.x - 8, globe.top - 6, 16, 6);
+  }
+}
+
+/* ---------- canvas des lumières de la ville (redessiné par morceaux) ---------- */
+function setupLights() {
+  Lx0 = Math.floor(cityA - 20); Ly0 = Math.floor(horizon - H * .45);
+  Lw = Math.ceil(cityB - cityA + 40); Lh = horizon - Ly0 + 2;
+  cLights.width = Math.round(Lw * dpr); cLights.height = Math.round(Lh * dpr);
+  cLights.style.width = Lw + "px"; cLights.style.height = Lh + "px";
+  cLights.style.left = Lx0 + "px"; cLights.style.top = Ly0 + "px";
+  xLights.setTransform(dpr, 0, 0, dpr, -Lx0 * dpr, -Ly0 * dpr);
+  xLights.clearRect(Lx0, Ly0, Lw, Lh);
+  for (const w of liveWins) drawWin(w);
+  for (const s of signs) drawSign(s);
+}
+
+function drawWin(w) {
+  const c = xLights;
+  c.fillStyle = WIN_OFF; c.fillRect(w.x, w.y, w.w, w.h);
+  if (w.on) {
+    const k = w.tv ? .45 + Math.random() * .55 : 1;
+    c.fillStyle = rgba(w.tv ? "#7fb2ff" : w.col, w.a * k); c.fillRect(w.x, w.y, w.w, w.h);
+    c.fillStyle = "rgba(255,255,255,.18)"; c.fillRect(w.x, w.y, w.w, 1);
+    if (w.p) {                                          // silhouette derrière la fenêtre
+      c.save(); c.beginPath(); c.rect(w.x, w.y, w.w, w.h); c.clip();
+      c.fillStyle = "rgba(10,2,22,.92)";
+      const px = w.x + w.p.x;
+      c.beginPath(); c.arc(px, w.y + 3.6, 1.7, 0, 6.283); c.fill();
+      c.fillRect(px - 2.6, w.y + 5.6, 5.2, w.h);
+      c.restore();
+    }
+  }
+  w.dirty = false;
+}
+
+function drawSign(s) {
+  const c = xLights;
+  c.clearRect(s.x - 8, s.y - 8, s.w + 16, s.h + 16);
+  const on = s.on;
+  c.fillStyle = "#0a0218"; c.fillRect(s.x, s.y, s.w, s.h);
+  c.strokeStyle = rgba(s.col, on ? .95 : .2); c.lineWidth = 1.5;
+  if (on) { c.shadowColor = s.col; c.shadowBlur = 10; }
+  c.strokeRect(s.x + .75, s.y + .75, s.w - 1.5, s.h - 1.5);
+  c.fillStyle = rgba(s.col, on ? 1 : .18);
+  c.textAlign = "center"; c.textBaseline = "middle";
+  if (s.type === "v") {
+    c.font = "600 17px 'Yu Gothic UI','Meiryo',sans-serif";
+    const chars = [...s.text], step = (s.h - 12) / chars.length;
+    chars.forEach((ch, i) => c.fillText(ch, s.x + s.w / 2, s.y + 6 + step * (i + .5)));
+  } else {
+    c.font = "700 15px Bahnschrift,'Segoe UI',sans-serif";
+    c.fillText(s.text.split("").join(" "), s.x + s.w / 2, s.y + s.h / 2 + 1);
+  }
+  c.shadowBlur = 0;
+}
+
+let lightAcc = 0;
+function updateLights(dt) {
+  lightAcc += dt;
+  if (lightAcc < 1 / 12) return;
+  const step = lightAcc; lightAcc = 0;
+  const R = Math.random;
+  for (const w of liveWins) {
+    w.t -= step;
+    if (!w.on) {
+      if (w.t <= 0) {                                  // quelqu'un entre et allume
+        w.on = true; w.dirty = true; w.t = 20 + R() * 100; w.col = pickCol(R);
+        if (R() < .7) { const left = R() < .5; w.p = { x: left ? -3 : w.w + 3, tx: 1.5 + R() * (w.w - 3), v: 3 + R() * 3, idle: 2 + R() * 8, out: false }; }
+      }
+    } else {
+      const p = w.p;
+      if (p) {
+        const d = p.tx - p.x;
+        if (Math.abs(d) > .15) { p.x += Math.sign(d) * Math.min(Math.abs(d), p.v * step); w.dirty = true; }
+        else if (p.out) { w.p = null; w.dirty = true; if (R() < .6) w.t = Math.min(w.t, .4 + R() * 2.5); }   // il part et éteint
+        else if ((p.idle -= step) <= 0) {
+          if (R() < .55) { p.tx = 1.5 + R() * (w.w - 3); p.idle = 2 + R() * 9; }
+          else { p.out = true; p.tx = R() < .5 ? -4 : w.w + 4; }
+        }
+      } else if (R() < .004) {
+        w.p = { x: R() < .5 ? -3 : w.w + 3, tx: 1.5 + R() * (w.w - 3), v: 3 + R() * 3, idle: 2 + R() * 8, out: false };
+      }
+      if (w.t <= 0) {
+        if (w.p && !w.p.out) { w.p.out = true; w.p.tx = w.p.x < w.w / 2 ? -4 : w.w + 4; w.t = 3; }
+        else if (!w.p) { w.on = false; w.dirty = true; w.t = 10 + R() * 80; }
+      }
+      if (w.tv) w.dirty = true;
+    }
+    if (w.dirty) drawWin(w);
+  }
+  for (const s of signs) {                              // enseignes qui grésillent
+    s.t -= step;
+    if (s.fl > 0) { s.fl--; s.on = !s.on; drawSign(s); if (!s.fl) { s.on = true; drawSign(s); s.t = 4 + R() * 12; } }
+    else if (s.t <= 0) s.fl = 2 + ((R() * 5) | 0) * 2;
+  }
+}
+
+/* ---------- combattants sur les toits ---------- */
+const FIG = { th: .25, sh: .25, tor: .30, neck: .035, head: .065, ua: .16, la: .15, blade: .42 };
+const POSES = {
+  guard:   { tor: .12, uaF: .55, laF: 1.1, bl: .5,  uaB: .25, laB: 1.3, thF: .38, shF: -.45, thB: -.32, shB: -.3 },
+  run:     { tor: .45, uaF: .9,  laF: .6,  bl: .9,  uaB: -.6, laB: 1.2, thF: 1.0, shF: -.1,  thB: -.7,  shB: -1.6 },
+  windup:  { tor: -.1, uaF: 2.6, laF: .6,  bl: .9,  uaB: .6,  laB: 1.0, thF: .45, shF: -.3,  thB: -.45, shB: -.25 },
+  slash:   { tor: .45, uaF: 1.3, laF: .1,  bl: -.2, uaB: -.3, laB: .6,  thF: .75, shF: -.7,  thB: -.55, shB: -.1 },
+  windup2: { tor: .0,  uaF: -.6, laF: .4,  bl: -.6, uaB: .5,  laB: 1.0, thF: .4,  shF: -.5,  thB: -.4,  shB: -.3 },
+  slash2:  { tor: .3,  uaF: 2.0, laF: .4,  bl: .6,  uaB: -.4, laB: .7,  thF: .7,  shF: -.6,  thB: -.5,  shB: -.15 },
+  block:   { tor: -.05, uaF: 1.25, laF: 1.35, bl: -1.0, uaB: 1.1, laB: 1.2, thF: .35, shF: -.5, thB: -.4, shB: -.35 },
+  block2:  { tor: .1,  uaF: .9,  laF: .4,  bl: 1.84, uaB: .4, laB: 1.3, thF: .4,  shF: -.5,  thB: -.35, shB: -.3 },
+  recoil:  { tor: -.45, uaF: .2, laF: .8,  bl: 1.0, uaB: -.7, laB: .5,  thF: .6,  shF: -.2,  thB: -.1,  shB: -.6 },
+  kick:    { tor: -.35, uaF: .9, laF: .9,  bl: .8,  uaB: -.5, laB: .8,  thF: 1.75, shF: -.05, thB: -.15, shB: -.15 },
+  duck:    { tor: .5,  uaF: 1.0, laF: 1.2, bl: 1.2, uaB: .3,  laB: 1.2, thF: 1.1, shF: -1.6, thB: -.1,  shB: -1.3 },
+  jump:    { tor: .5,  uaF: 1.8, laF: .8,  bl: 1.2, uaB: -.4, laB: 1.3, thF: 1.6, shF: -2.2, thB: 1.0,  shB: -2.0 },
+  land:    { tor: .6,  uaF: .4,  laF: .5,  bl: .3,  uaB: -.5, laB: 1.0, thF: 1.2, shF: -1.6, thB: -.2,  shB: -1.4 },
+  taunt:   { tor: -.12, uaF: 2.9, laF: .2, bl: .1,  uaB: 1.3, laB: .5,  thF: .45, shF: -.35, thB: -.45, shB: -.2 }
+};
+const SCRIPT = [
+  { d: 1.1, L: "guard", R: "guard", Lx: -1.15, Rx: 1.15 },
+  { d: .32, L: "run", R: "guard", Lx: -.5 },
+  { d: .16, L: "windup", R: "block" },
+  { d: .11, L: "slash", R: "block", clash: 1 },
+  { d: .18, L: "windup2", R: "block2" },
+  { d: .11, L: "slash2", R: "block2", clash: 1 },
+  { d: .22, L: "guard", R: "windup" },
+  { d: .11, L: "block", R: "slash", clash: 1, Rx: .45 },
+  { d: .18, L: "block", R: "guard" },
+  { d: .14, L: "guard", R: "kick", Rx: .35 },
+  { d: .32, L: "recoil", R: "guard", Lx: -1.4, hit: 1 },
+  { d: .45, L: "guard", R: "guard", Rx: .8 },
+  { d: .12, L: "duck", R: "guard" },
+  { d: .62, L: "jump", R: "duck", Lx: 1.7, jump: 1, flipL: 1 },
+  { d: .30, L: "land", R: "guard", flipR: 1 }
+];
+let fights = [], sparks = [];
+
+function newFighter(x, face, col) { return { x, y: 0, face, col, pose: { ...POSES.guard }, from: null, fx: x, ph: Math.random() * 6 }; }
+function setupFights() {
+  fights = [];
+  const mk = (spot, ca, cb, speed) => fights.push({ ...spot, speed, step: -1, t: 0, d: 0,
+    f: [newFighter(-1.15, 1, ca), newFighter(1.15, -1, cb)], L: null, R: null, clashed: false, flipped: false });
+  if (hero) mk(hero, P.cyan, P.pink, 1);
+  const ref = hero ? hero.cx : 0;
+  roofs.slice().sort((a, b) => Math.abs(a.cx - ref) - Math.abs(b.cx - ref)).slice(0, 2)
+    .forEach((r, i) => mk(r, i ? "#ffe66b" : P.cyan, i ? P.accent : "#ff3355", .85 + Math.random() * .3));
+}
+
+function nextStep(F) {
+  F.step = (F.step + 1) % SCRIPT.length;
+  if (F.step === 0) {                                 // qui est à gauche maintenant ?
+    const [a, b] = F.f; F.L = a.x <= b.x ? a : b; F.R = F.L === a ? b : a;
+  }
+  const s = SCRIPT[F.step];
+  F.t = 0; F.d = s.d * (.9 + Math.random() * .25); F.clashed = false; F.flipped = false;
+  for (const [who, fig] of [["L", F.L], ["R", F.R]]) {
+    fig.from = { ...fig.pose }; fig.to = POSES[s[who]]; fig.fx = fig.x;
+    fig.tx = s[who + "x"] !== undefined ? s[who + "x"] : fig.x;
+  }
+  if (s.hit) burst(F, F.L, 14, "#ffffff");
+}
+
+function skeleton(fig, F) {
+  const h = fig.free ? fig.fh : F.h, p = fig.pose, f = fig.face;
+  const L = (x, y, a, len) => [x + Math.sin(a) * len * h * f, y + Math.cos(a) * len * h];
+  const legF = FIG.th * Math.cos(p.thF) + FIG.sh * Math.cos(p.thF + p.shF);
+  const legB = FIG.th * Math.cos(p.thB) + FIG.sh * Math.cos(p.thB + p.shB);
+  const hx = fig.free ? fig.gx : F.cx + fig.x * h;
+  const hy = (fig.free ? fig.gy : F.gy) - (Math.max(legF, legB, .12) + fig.y) * h;
+  const kF = L(hx, hy, p.thF, FIG.th), fF = L(kF[0], kF[1], p.thF + p.shF, FIG.sh);
+  const kB = L(hx, hy, p.thB, FIG.th), fB = L(kB[0], kB[1], p.thB + p.shB, FIG.sh);
+  const sx = hx + Math.sin(p.tor) * FIG.tor * h * f, sy = hy - Math.cos(p.tor) * FIG.tor * h;
+  const hd = FIG.neck + FIG.head;
+  const head = [sx + Math.sin(p.tor) * hd * h * f, sy - Math.cos(p.tor) * hd * h];
+  const eF = L(sx, sy, p.uaF, FIG.ua), wF = L(eF[0], eF[1], p.uaF + p.laF, FIG.la);
+  const tip = L(wF[0], wF[1], p.uaF + p.laF + p.bl, FIG.blade);
+  const eB = L(sx, sy, p.uaB, FIG.ua), wB = L(eB[0], eB[1], p.uaB + p.laB, FIG.la);
+  return { hip: [hx, hy], kF, fF, kB, fB, sh: [sx, sy], head, eF, wF, tip, eB, wB };
+}
+
+function poly(c, pts) { c.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]); }
+
+function drawFighter(c, fig, F) {
+  const S = skeleton(fig, F), h = fig.free ? fig.fh : F.h;
+  fig.S = S;
+  c.lineCap = "round"; c.lineJoin = "round";
+  // ombre sur la grille quand il est au premier plan
+  if (fig.free && fig.gy > horizon) {
+    const sy = fig.mode === "held" ? Math.min(H - 12, fig.gy + h * .25) : fig.gy;
+    const a = fig.mode === "held" ? .25 : .5;
+    c.fillStyle = `rgba(0,0,0,${a})`; c.beginPath(); c.ellipse(fig.gx, sy, h * .28, h * .05, 0, 0, 6.283); c.fill();
+    c.strokeStyle = rgba(fig.col, a * .8); c.lineWidth = 1.5; c.stroke();
+  }
+  // traînée du sabre (saut, chute)
+  if (fig.trail && fig.trail.length > 1) {
+    c.globalCompositeOperation = "lighter";
+    for (let i = 1; i < fig.trail.length; i++) {
+      const a = fig.trail[i - 1], b = fig.trail[i];
+      c.strokeStyle = rgba(fig.col, .45 * i / fig.trail.length); c.lineWidth = h * .05 * i / fig.trail.length;
+      c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke();
+    }
+    c.globalCompositeOperation = "source-over";
+  }
+  const rotated = !!fig.rot;
+  if (rotated) { c.save(); c.translate(S.hip[0], S.hip[1]); c.rotate(fig.rot * fig.face); c.translate(-S.hip[0], -S.hip[1]); }
+  // contour lumineux
+  c.strokeStyle = rgba(fig.col, .28); c.lineWidth = h * .12;
+  c.beginPath(); poly(c, [S.fB, S.kB, S.hip, S.kF, S.fF]); poly(c, [S.hip, S.sh, S.head]);
+  poly(c, [S.wB, S.eB, S.sh, S.eF, S.wF]); c.stroke();
+  // membres arrière
+  c.strokeStyle = "#1c0c33"; c.lineWidth = h * .05;
+  c.beginPath(); poly(c, [S.hip, S.kB, S.fB]); poly(c, [S.sh, S.eB, S.wB]); c.stroke();
+  // corps
+  c.strokeStyle = "#06010e"; c.lineWidth = h * .09;
+  c.beginPath(); poly(c, [S.hip, S.sh]); c.stroke();
+  c.lineWidth = h * .055;
+  c.beginPath(); poly(c, [S.hip, S.kF, S.fF]); poly(c, [S.sh, S.eF, S.wF]); c.stroke();
+  c.fillStyle = "#06010e"; c.beginPath(); c.arc(S.head[0], S.head[1], FIG.head * h, 0, 6.283); c.fill();
+  c.fillStyle = fig.col; c.fillRect(S.head[0] + fig.face * h * .025 - h * .015, S.head[1] - h * .015, h * .035, h * .02);   // œil cyber
+  // lame néon
+  c.globalCompositeOperation = "lighter";
+  c.strokeStyle = rgba(fig.col, .35); c.lineWidth = h * .07;
+  c.beginPath(); poly(c, [S.wF, S.tip]); c.stroke();
+  c.strokeStyle = "rgba(255,255,255,.9)"; c.lineWidth = Math.max(1, h * .022); c.stroke();
+  if (fig.glow) { c.strokeStyle = rgba(fig.col, .25 * fig.glow); c.lineWidth = h * .16; c.stroke(); }
+  c.globalCompositeOperation = "source-over";
+  if (rotated) c.restore();
+}
+
+function burst(F, fig, n, col, at) {
+  const S = fig && fig.S;
+  const x = at ? at[0] : S ? (S.hip[0] + S.sh[0]) / 2 : F.cx, y = at ? at[1] : S ? (S.hip[1] + S.sh[1]) / 2 : F.gy - F.h * .6;
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * 6.283, v = (40 + Math.random() * 140) * F.h / 54;
+    sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60 * F.h / 54, life: .25 + Math.random() * .3, col: Math.random() < .5 ? col : "#ffffff", g: 420 * F.h / 54 });
+  }
+  sparks.push({ x, y, flash: true, r: F.h * .35, life: .12, max: .12, col });
+}
+
+/* ---------- interaction : attraper un combattant ---------- */
+const mouse = { x: -999, y: -999, vx: 0, vy: 0, t: 0, moved: -99 };
+let held = null, hover = null, interacting = false;
+
+function lerpPose(p, to, k) { k = Math.min(1, k); for (const key in to) p[key] += (to[key] - p[key]) * k; }
+const hFloor = y => H * (.05 + .27 * clamp((y - horizon) / (H - horizon), 0, 1));
+
+function figBox(fig, F) {
+  const S = fig.S; if (!S) return null;
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const k of ["hip", "kF", "fF", "kB", "fB", "sh", "head", "eF", "wF", "tip", "eB", "wB"]) {
+    x0 = Math.min(x0, S[k][0]); y0 = Math.min(y0, S[k][1]); x1 = Math.max(x1, S[k][0]); y1 = Math.max(y1, S[k][1]);
+  }
+  const pad = Math.max(10, (fig.free ? fig.fh : F.h) * .2);
+  return [x0 - pad, y0 - pad, x1 + pad, y1 + pad];
+}
+
+function pick(x, y) {
+  if (!P.showFights) return null;
+  for (const F of fights) {
+    if (F.f.some(f => f.free)) continue;
+    for (const fig of F.f) {
+      const b = figBox(fig, F);
+      if (b && x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]) return { F, fig };
+    }
+  }
+  return null;
+}
+
+function grab(F, fig) {
+  const S = fig.S;
+  fig.free = true; fig.mode = "held"; fig.home = fig.x; fig.fh = F.h; fig.y = 0; fig.rot = 0; fig.trail = []; fig.glow = 0;
+  fig.gx = S ? S.hip[0] : F.cx; fig.gy = F.gy;
+  held = { F, fig };
+}
+
+function release() {
+  if (!held) return;
+  const fig = held.fig;
+  fig.mode = "fall";
+  fig.vx = clamp(mouse.vx * .7, -2500, 2500); fig.vy = clamp(mouse.vy * .7, -2500, 1500);
+  const floorMin = horizon + (H - horizon) * .3;
+  fig.floorY = clamp(Math.max(fig.gy + 50, floorMin), floorMin, H - 28);
+  held = null;
+}
+
+function onMove(x, y) {
+  const now = performance.now(), d = Math.max(8, now - mouse.t);
+  if (mouse.t) { mouse.vx = mouse.vx * .5 + (x - mouse.x) / d * 1000 * .5; mouse.vy = mouse.vy * .5 + (y - mouse.y) / d * 1000 * .5; }
+  mouse.x = x; mouse.y = y; mouse.t = now; mouse.moved = now;
+}
+window.addEventListener("mousemove", e => onMove(e.clientX, e.clientY));
+window.addEventListener("mousedown", e => {
+  if (e.button !== 0) return;
+  onMove(e.clientX, e.clientY);
+  const p = pick(e.clientX, e.clientY);
+  if (p) grab(p.F, p.fig);
+});
+window.addEventListener("mouseup", () => release());
+window.addEventListener("blur", () => release());
+
+// le combattant attrapé : tenu, chute, atterrissage, pose, course, grand saut retour
+function updateAway(F, fig, other, dt, t) {
+  const homeX = F.cx + fig.home * F.h;
+  fig.timer = (fig.timer || 0) + dt;
+  const tipTrail = on => {
+    if (on && fig.S) { fig.trail.push(fig.S.tip.slice()); if (fig.trail.length > 9) fig.trail.shift(); }
+    else if (fig.trail.length) fig.trail.shift();
+  };
+  switch (fig.mode) {
+    case "held": {
+      fig.fh += (H * .22 - fig.fh) * Math.min(1, dt * 5);
+      fig.gx += (mouse.x - fig.gx) * Math.min(1, dt * 16);
+      fig.gy += (mouse.y + fig.fh * .9 - fig.gy) * Math.min(1, dt * 16);
+      const sway = clamp(-mouse.vx * .0007, -.8, .8);
+      fig.pose = { tor: sway * .6, uaF: .3 + .5 * Math.sin(t * 7), laF: .6 + .3 * Math.sin(t * 9), bl: .4 + .7 * Math.sin(t * 5),
+                   uaB: -.2 + .5 * Math.sin(t * 6 + 1), laB: .8, thF: .25 + .45 * Math.sin(t * 8), shF: -.3 - .3 * Math.abs(Math.sin(t * 8)),
+                   thB: -.2 + .45 * Math.sin(t * 8 + 2), shB: -.4 };
+      if (Math.abs(mouse.vx) > 30) fig.face = mouse.vx > 0 ? -1 : 1;
+      tipTrail(false);
+      break;
+    }
+    case "fall": {
+      fig.vy += 2600 * dt * (fig.fh / 240);
+      fig.gx = clamp(fig.gx + fig.vx * dt, 40, W - 40); fig.gy += fig.vy * dt; fig.vx *= .985;
+      fig.fh += (hFloor(fig.floorY) - fig.fh) * Math.min(1, dt * 2.5);
+      lerpPose(fig.pose, POSES.jump, dt * 6);
+      tipTrail(true);
+      if (fig.gy >= fig.floorY && fig.vy > 0) {
+        fig.gy = fig.floorY; fig.fh = hFloor(fig.gy);
+        fig.mode = "land"; fig.timer = 0; fig.face = homeX >= fig.gx ? 1 : -1;
+        const pseudo = { h: fig.fh * .9 };
+        burst(pseudo, null, 26, fig.col, [fig.gx, fig.gy - 4]);
+        sparks.push({ ring: true, x: fig.gx, y: fig.gy, r: fig.fh * 1.6, life: .55, max: .55, col: fig.col });
+      }
+      break;
+    }
+    case "land":
+      lerpPose(fig.pose, POSES.land, dt * 14); tipTrail(false);
+      if (fig.timer > .35) { fig.mode = "taunt"; fig.timer = 0; }
+      break;
+    case "taunt":
+      lerpPose(fig.pose, POSES.taunt, dt * 9); fig.glow = Math.min(1, fig.timer * 3);
+      fig.y = 0; tipTrail(false);
+      if (fig.timer > .9) { fig.mode = "run"; fig.timer = 0; fig.glow = 0; }
+      break;
+    case "run": {
+      const ph = t * 11;
+      fig.pose = { tor: .35, uaF: .9 + .4 * Math.sin(ph + Math.PI), laF: .6, bl: .9, uaB: .5 * Math.sin(ph), laB: 1.2,
+                   thF: .9 * Math.sin(ph), shF: -.2 - .9 * Math.max(0, Math.sin(ph + 1.2)),
+                   thB: .9 * Math.sin(ph + Math.PI), shB: -.2 - .9 * Math.max(0, Math.sin(ph + Math.PI + 1.2)) };
+      fig.gx += fig.face * fig.fh * 2.6 * dt;
+      fig.gy += (horizon + (H - horizon) * .12 - fig.gy) * dt * 1.1;
+      fig.fh = hFloor(fig.gy);
+      if (fig.timer > .55) {
+        fig.mode = "leap"; fig.timer = 0;
+        fig.l0 = { x: fig.gx, y: fig.gy, h: fig.fh };
+      }
+      break;
+    }
+    case "leap": {
+      const k = clamp(fig.timer / 1.15, 0, 1), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      const x0 = fig.l0.x, y0 = fig.l0.y, x2 = homeX, y2 = F.gy;
+      const x1 = (x0 + x2) / 2, y1 = Math.min(y0, y2) - H * .3;
+      const u = 1 - e;
+      fig.gx = u * u * x0 + 2 * u * e * x1 + e * e * x2;
+      fig.gy = u * u * y0 + 2 * u * e * y1 + e * e * y2;
+      fig.fh = fig.l0.h + (F.h - fig.l0.h) * e;
+      fig.rot = -6.283 * e;
+      lerpPose(fig.pose, k < .8 ? POSES.jump : POSES.land, dt * 10);
+      tipTrail(true);
+      if (k >= 1) {
+        fig.free = false; fig.mode = null; fig.rot = 0; fig.trail = []; fig.timer = 0;
+        fig.x = fig.home; fig.y = 0;
+        fig.face = other.x > fig.x ? 1 : -1; other.face = -fig.face;
+        burst(F, null, 14, fig.col, [homeX, F.gy - 2]);
+        F.step = -1; F.t = 0;
+      }
+      break;
+    }
+  }
+}
+
+function drawHover(c, t) {
+  if (held || !hover || performance.now() - mouse.moved > 4000) return;
+  const b = figBox(hover.fig, hover.F); if (!b) return;
+  const [x0, y0, x1, y1] = b, L = Math.min(10, (x1 - x0) / 3), a = .6 + .4 * Math.sin(t * 6);
+  c.strokeStyle = rgba(P.cyan, a); c.lineWidth = 1.5;
+  c.beginPath();
+  c.moveTo(x0, y0 + L); c.lineTo(x0, y0); c.lineTo(x0 + L, y0);
+  c.moveTo(x1 - L, y0); c.lineTo(x1, y0); c.lineTo(x1, y0 + L);
+  c.moveTo(x1, y1 - L); c.lineTo(x1, y1); c.lineTo(x1 - L, y1);
+  c.moveTo(x0 + L, y1); c.lineTo(x0, y1); c.lineTo(x0, y1 - L);
+  c.stroke();
+  c.fillStyle = rgba(P.cyan, a); c.font = "600 10px Bahnschrift, 'Segoe UI', sans-serif"; c.textAlign = "center";
+  c.fillText("S A I S I R", (x0 + x1) / 2, y0 - 6);
+}
+
+function updateFights(dt, c) {
+  const t = performance.now() / 1000;
+  interacting = !!held;
+  hover = held ? null : pick(mouse.x, mouse.y);
+  let front = null;
+  for (const F of fights) {
+    const away = F.f.find(f => f.free);
+    if (away) {
+      interacting = true;
+      const other = away === F.f[0] ? F.f[1] : F.f[0];
+      lerpPose(other.pose, POSES.guard, dt * 8);
+      other.y = Math.sin(t * 5.2 + other.ph) * .012;
+      const ox = F.cx + other.x * F.h;
+      if (Math.abs(away.gx - ox) > 4) other.face = away.gx > ox ? 1 : -1;
+      updateAway(F, away, other, dt, t);
+      drawFighter(c, other, F);
+      if (away.free) front = { F, fig: away }; else drawFighter(c, away, F);
+      continue;
+    }
+    F.t += dt * F.speed;
+    if (F.step < 0 || F.t >= F.d) nextStep(F);
+    const s = SCRIPT[F.step], k = clamp(F.t / F.d, 0, 1), e = 1 - Math.pow(1 - k, 3);
+    for (const fig of [F.L, F.R]) {
+      for (const key in fig.to) fig.pose[key] = fig.from[key] + (fig.to[key] - fig.from[key]) * e;
+      fig.x = fig.fx + (fig.tx - fig.fx) * e;
+      fig.y = (s.jump && fig === F.L) ? Math.sin(Math.PI * k) * 1.05 : 0;
+      if (s[fig === F.L ? "L" : "R"] === "guard") fig.y += Math.sin(performance.now() / 190 + fig.ph) * .012;
+    }
+    if (s.flipL && !F.flipped && k >= .5) { F.L.face *= -1; F.flipped = true; }
+    if (s.flipR && !F.flipped && k >= .6) { F.R.face *= -1; F.flipped = true; }
+    drawFighter(c, F.f[0], F); drawFighter(c, F.f[1], F);
+    if (s.clash && !F.clashed && k >= .6 && F.L.S && F.R.S) {
+      F.clashed = true;
+      const a = F.L.S.tip, b = F.R.S.tip;
+      burst(F, null, 12, "#9ff6ff", [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+    }
+  }
+  if (front) drawFighter(c, front.fig, front.F);     // celui qu'on a attrapé passe au premier plan
+  drawHover(c, t);
+  // étincelles
+  c.globalCompositeOperation = "lighter";
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    const p = sparks[i];
+    p.life -= dt;
+    if (p.life <= 0) { sparks.splice(i, 1); continue; }
+    if (p.ring) {                                   // onde de choc sur la grille
+      const k = 1 - p.life / p.max, r = p.r * (.15 + k);
+      c.strokeStyle = rgba(p.col, .9 * (1 - k)); c.lineWidth = 3 * (1 - k) + .5;
+      c.beginPath(); c.ellipse(p.x, p.y, r, r * .18, 0, 0, 6.283); c.stroke();
+      continue;
+    }
+    if (p.flash) {
+      const g = c.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
+      g.addColorStop(0, `rgba(255,255,255,${.8 * p.life / p.max})`); g.addColorStop(1, "rgba(255,255,255,0)");
+      c.fillStyle = g; c.fillRect(p.x - p.r, p.y - p.r, p.r * 2, p.r * 2); continue;
+    }
+    p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+    c.strokeStyle = rgba(p.col, Math.min(1, p.life * 3)); c.lineWidth = 1.2;
+    c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(p.x - p.vx * .025, p.y - p.vy * .025); c.stroke();
+  }
+  c.globalCompositeOperation = "source-over";
+}
+
+/* ---------- drone, voitures volantes, projecteurs, globe ---------- */
+let cars = [];
+function setupTraffic() {
+  cars = [];
+  if (!P.showCity) return;
+  const rnd = mulberry32(777), xa = cityA - 260, xb = Math.min(W + 40, cityB + 60);
+  for (let i = 0; i < 9; i++) {
+    const depth = rnd(), dir = rnd() < .5 ? 1 : -1;
+    cars.push({ y: horizon - H * (.13 + depth * .22), s: 1.15 - depth * .55, dir, v: (50 + rnd() * 110) * (1.1 - depth * .5),
+                x: xa + rnd() * (xb - xa), xa, xb, col: rnd() < .5 ? P.pink : P.cyan, bob: rnd() * 6 });
+  }
+}
+
+function drawTraffic(c, t, dt) {
+  for (const k of cars) {
+    k.x += k.dir * k.v * dt;
+    if (k.x > k.xb) k.x = k.xa; if (k.x < k.xa) k.x = k.xb;
+    const a = smooth(k.xa, k.xa + 120, k.x) * (1 - smooth(k.xb - 120, k.xb, k.x));
+    if (a <= 0) continue;
+    const s = k.s, x = k.x, y = k.y + Math.sin(t * 1.3 + k.bob) * 1.5, d = k.dir;
+    c.globalAlpha = a;
+    c.fillStyle = "#0d0420"; c.fillRect(x - 9 * s, y - 2 * s, 18 * s, 4 * s); c.fillRect(x - 4 * s, y - 4.5 * s, 8 * s, 3 * s);
+    c.globalCompositeOperation = "lighter";
+    c.fillStyle = rgba(k.col, .7); c.fillRect(x - 8 * s, y + 2 * s, 16 * s, 1);
+    c.fillStyle = "rgba(220,250,255,.12)";
+    c.beginPath(); c.moveTo(x + d * 9 * s, y - 1 * s); c.lineTo(x + d * 34 * s, y - 4 * s); c.lineTo(x + d * 34 * s, y + 4 * s); c.closePath(); c.fill();
+    c.fillStyle = "#eafcff"; c.fillRect(x + d * 9 * s - 1, y - 1.2 * s, 2, 2);
+    c.fillStyle = "#ff2244"; c.fillRect(x - d * 9 * s - 1, y - 1.2 * s, 2, 2);
+    c.fillStyle = "rgba(255,40,80,.25)"; c.fillRect(d > 0 ? x - 30 * s : x + 9 * s, y - .5, 21 * s, 1.2);
+    c.globalCompositeOperation = "source-over";
+  }
+  c.globalAlpha = 1;
+}
+
+function drawBeams(c, t) {
+  c.globalCompositeOperation = "lighter";
+  for (const b of beams) {
+    const ang = b.base + Math.sin(t * .22 + b.ph) * .45, len = H * .55;
+    const ex = b.x + Math.sin(ang) * len, ey = b.y - Math.cos(ang) * len;
+    const px = Math.cos(ang) * 45, py = Math.sin(ang) * 45;
+    const g = c.createLinearGradient(b.x, b.y, ex, ey);
+    g.addColorStop(0, rgba(b.col, .11)); g.addColorStop(1, rgba(b.col, 0));
+    c.fillStyle = g; c.beginPath(); c.moveTo(b.x - 2, b.y); c.lineTo(ex - px, ey - py); c.lineTo(ex + px, ey + py); c.lineTo(b.x + 2, b.y); c.closePath(); c.fill();
+  }
+  c.globalCompositeOperation = "source-over";
+}
+
+function drawDrone(c, t) {
+  if (!hero) return;
+  const x = hero.cx + Math.sin(t * .45) * hero.h * 1.1, y = hero.gy - hero.h * 2.7 + Math.sin(t * 1.3) * 4;
+  c.globalCompositeOperation = "lighter";
+  const g = c.createLinearGradient(0, y, 0, hero.gy);
+  g.addColorStop(0, "rgba(200,245,255,.20)"); g.addColorStop(1, "rgba(200,245,255,.03)");
+  c.fillStyle = g; c.beginPath(); c.moveTo(x - 3, y + 3); c.lineTo(x - hero.h * .9, hero.gy); c.lineTo(x + hero.h * .9, hero.gy); c.lineTo(x + 3, y + 3); c.closePath(); c.fill();
+  c.globalCompositeOperation = "source-over";
+  c.fillStyle = "#0b0320"; c.fillRect(x - 9, y - 2, 18, 5); c.fillRect(x - 14, y - 4, 6, 1.5); c.fillRect(x + 8, y - 4, 6, 1.5);
+  const red = (t * 2) % 1 < .5;
+  c.fillStyle = red ? "#ff2a4a" : "#2a7bff"; c.fillRect(x - 7, y - 1, 2.5, 2.5);
+  c.fillStyle = red ? "#2a7bff" : "#ff2a4a"; c.fillRect(x + 4.5, y - 1, 2.5, 2.5);
+}
+
+function drawGlobe(c, t) {
+  if (!globe) return;
+  const { x, y, r } = globe;
+  c.globalCompositeOperation = "lighter";
+  const g = c.createLinearGradient(0, globe.top - 6, 0, y);
+  g.addColorStop(0, rgba(P.cyan, .25)); g.addColorStop(1, rgba(P.cyan, 0));
+  c.fillStyle = g; c.beginPath(); c.moveTo(x - 4, globe.top - 6); c.lineTo(x - r, y); c.lineTo(x + r, y); c.lineTo(x + 4, globe.top - 6); c.closePath(); c.fill();
+  c.strokeStyle = rgba(P.cyan, .55); c.lineWidth = 1;
+  c.beginPath(); c.arc(x, y, r, 0, 6.283); c.stroke();
+  for (let i = 0; i < 4; i++) {
+    const rx = Math.abs(Math.cos(t * .7 + i * Math.PI / 4)) * r;
+    c.beginPath(); c.ellipse(x, y, Math.max(.5, rx), r, 0, 0, 6.283); c.stroke();
+  }
+  for (const k of [-.5, 0, .5]) { c.beginPath(); c.ellipse(x, y + k * r, r * Math.sqrt(1 - k * k), r * .18, 0, 0, 6.283); c.stroke(); }
+  c.globalCompositeOperation = "source-over";
+}
+
+function buildFront() {
+  const c = xFront, rnd = mulberry32(4242);
+  c.clearRect(0, 0, W, H);
+  drawRange(c, rnd, H * .17, ["#1d0840", "#0a0220"], P.accent, true);
+  drawRange(c, rnd, H * .085, ["#120430", "#070116"], P.cyan, false);
+  drawCity(c, rnd);
+
+  // sol
+  let g = c.createLinearGradient(0, horizon, 0, H);
+  g.addColorStop(0, "#1a0538"); g.addColorStop(.35, "#0b0220"); g.addColorStop(1, "#030008");
+  c.fillStyle = g; c.fillRect(0, horizon, W, H - horizon);
+
+  // reflet du soleil sur le sol
+  const rg = c.createRadialGradient(sunX, horizon, 0, sunX, horizon, R * 2.2);
+  rg.addColorStop(0, rgba(P.pink, .30)); rg.addColorStop(1, rgba(P.pink, 0));
+  c.save(); c.translate(sunX, horizon); c.scale(1, .35); c.translate(-sunX, -horizon);
+  c.fillStyle = rg; c.fillRect(sunX - R * 2.2, horizon, R * 4.4, R * 2.2); c.restore();
+
+  // grille : lignes de fuite
+  const sp = sw * .062, k = Math.ceil(Math.max(sunX, W - sunX) / sp * (H - horizon) / 10);
+  for (let i = -k; i <= k; i++) {
+    const xb = sunX + i * sp;
+    const lg = c.createLinearGradient(0, horizon, 0, H);
+    lg.addColorStop(0, rgba(P.accent, 0)); lg.addColorStop(.25, rgba(P.accent, .35)); lg.addColorStop(1, rgba(P.accent, .9));
+    c.strokeStyle = lg;
+    c.beginPath(); c.moveTo(sunX + (xb - sunX) * .002, horizon); c.lineTo(xb, H); c.lineWidth = 1.3; c.stroke();
+  }
+
+  // ligne d'horizon
+  c.strokeStyle = rgba(P.pink, .25); c.lineWidth = 9;
+  c.beginPath(); c.moveTo(0, horizon); c.lineTo(W, horizon); c.stroke();
+  c.strokeStyle = "#ff8be9"; c.lineWidth = 1.8; c.stroke();
+  bakeOverlay(c, true);
+
+  // particules
+  particles = [];
+  for (let i = 0; i < 70 * N; i++) particles.push(newParticle(rnd, true));
+}
+
+function newParticle(rnd, anywhere) {
+  const cols = [P.cyan, P.accent, P.pink];
+  return {
+    x: rnd() * W, y: anywhere ? horizon - H * .3 + rnd() * (H - horizon + H * .3) : H + 10,
+    vy: -(10 + rnd() * 30), dx: rnd() * 6.28, r: .6 + rnd() * 1.8,
+    col: cols[(rnd() * 3) | 0], f: 1 + rnd() * 3, ph: rnd() * 6.28
+  };
+}
+
+/* ---------- anneaux du HUD ---------- */
+function buildRings() {
+  const mk = (size, dash, w, col, op) =>
+    `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><circle cx="${size / 2}" cy="${size / 2}" r="${size / 2 - 4}"
+      fill="none" stroke="${col}" stroke-width="${w}" stroke-dasharray="${dash}" opacity="${op}"/></svg>`;
+  $("ring1").innerHTML = mk(640, "2 14 90 14 6 30", 2, P.accent, .55);
+  $("ring2").innerHTML = mk(560, "160 40 20 40", 1.2, P.cyan, .45);
+  $("ring1").style.marginTop = "-20px"; $("ring2").style.marginTop = "-20px";
+}
+
+/* ---------- horloge ---------- */
+function tick() {
+  const d = new Date();
+  const hm = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const clk = $("clock");
+  if (clk.textContent !== hm) { clk.textContent = hm; clk.dataset.t = hm; }
+  const s = d.getSeconds();
+  $("sec").textContent = String(s).padStart(2, "0");
+  $("bar").firstElementChild.style.width = (s / 59 * 100) + "%";
+  $("date").textContent = d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }).toUpperCase();
+  setTimeout(tick, 1000 - d.getMilliseconds() + 5);
+}
+
+/* ---------- audio (Lively) ---------- */
+let audio = null, lastAudio = 0, bass = 0;
+const EQN = 48, eqVals = new Float32Array(EQN);
+function setupEq() {
+  const w = 620, h = 70;
+  cEq.width = w * dpr; cEq.height = h * dpr; cEq.style.width = w + "px"; cEq.style.height = h + "px";
+  xEq.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+function drawEq(t) {
+  const w = 620, h = 70, c = xEq;
+  c.clearRect(0, 0, w, h);
+  const live = audio && performance.now() - lastAudio < 500;
+  let b = 0;
+  for (let i = 0; i < EQN; i++) {
+    let v = 0;
+    if (live) {
+      const idx = Math.floor(Math.pow(i / EQN, 1.6) * (audio.length / 2));
+      v = clamp(audio[idx] * 1.4, 0, 1);
+      if (i < 6) b += v;
+    }
+    const idle = .08 + .06 * Math.sin(t * 2.2 + i * .35);
+    v = Math.max(v, idle);
+    eqVals[i] += (v - eqVals[i]) * .35;
+  }
+  bass += ((live ? b / 6 : 0) - bass) * .25;
+  const bw = w / EQN;
+  const g = c.createLinearGradient(0, h, 0, 0);
+  g.addColorStop(0, P.accent); g.addColorStop(1, P.cyan);
+  c.fillStyle = g;
+  for (let i = 0; i < EQN; i++) {
+    const bh = Math.max(2, eqVals[i] * h);
+    c.fillRect(i * bw + 1.5, h - bh, bw - 3, bh);
+  }
+}
+window.livelyAudioListener = function (arr) { audio = arr; lastAudio = performance.now(); };
+
+/* ---------- animation ---------- */
+let lastScale = "", gridPhase = 0, last = performance.now(), lastFrame = 0, nextShoot = 2, pulseT = 3, flickT = 0;
+const rndFx = mulberry32(99);
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const fpsNow = interacting || performance.now() - mouse.moved < 1500 ? Math.max(60, P.fps) : P.fps;   // fluide pendant qu'on joue
+  if (now - lastFrame < 1000 / fpsNow - 1.5) return;
+  lastFrame = now;
+  const dt = Math.min(.1, (now - last) / 1000); last = now;
+  if (!ready) { scheduleRebuild(); return; }
+  const t = now / 1000, c = xFx;
+
+  drawSun(dt);
+  if (P.showHud) drawEq(t);
+  const sc = (1 + bass * .05).toFixed(3);
+  if (sc !== lastScale) { cSun.style.transform = `scale(${sc})`; lastScale = sc; }
+
+  c.clearRect(0, 0, W, H);
+  c.globalCompositeOperation = "lighter";
+
+  // étoiles scintillantes
+  for (const s of twinkles) {
+    c.globalAlpha = s.a * (.25 + .75 * Math.abs(Math.sin(t * s.f + s.ph)));
+    c.fillStyle = s.col; c.fillRect(s.x - s.r, s.y - s.r, s.r * 2.2, s.r * 2.2);
+  }
+  c.globalAlpha = 1;
+
+  // étoiles filantes qui traversent les deux écrans
+  nextShoot -= dt;
+  if (nextShoot <= 0) {
+    nextShoot = 3 + rndFx() * 6;
+    shooters.push({ x: W * (.55 + rndFx() * .5), y: H * (.03 + rndFx() * .28),
+      vx: -(1300 + rndFx() * 900), vy: 140 + rndFx() * 260, life: 0 });
+  }
+  for (let i = shooters.length - 1; i >= 0; i--) {
+    const s = shooters[i];
+    s.x += s.vx * dt; s.y += s.vy * dt; s.life += dt;
+    const fade = clamp((horizon - H * .2 - s.y) / (H * .12), 0, 1) * clamp(s.life * 4, 0, 1);
+    if (s.x < -400 || fade <= 0 && s.life > .3) { shooters.splice(i, 1); continue; }
+    const tx = s.x - s.vx * .14, ty = s.y - s.vy * .14;
+    const g = c.createLinearGradient(s.x, s.y, tx, ty);
+    g.addColorStop(0, `rgba(255,255,255,${.95 * fade})`); g.addColorStop(.3, rgba(P.cyan, .5 * fade)); g.addColorStop(1, rgba(P.accent, 0));
+    c.strokeStyle = g; c.lineWidth = 2.2; c.lineCap = "round";
+    c.beginPath(); c.moveTo(s.x, s.y); c.lineTo(tx, ty); c.stroke();
+    c.fillStyle = `rgba(255,255,255,${fade})`; c.beginPath(); c.arc(s.x, s.y, 2, 0, 6.283); c.fill();
+  }
+
+  // grille : lignes horizontales qui défilent
+  gridPhase = (gridPhase + dt * 1.6 * P.speed) % 1;
+  const D = H - horizon, boost = 1 + bass * .8;
+  pulseT -= dt;
+  if (pulseT < -3.4) pulseT = 6 + rndFx() * 5;
+  const pulseX = pulseT < 0 ? (-pulseT / 3.2) * (W + 1200) - 600 : -9999;
+  let pg = null;
+  if (pulseX > -900) {
+    pg = c.createLinearGradient(pulseX - 420, 0, pulseX + 420, 0);
+    pg.addColorStop(0, rgba(P.cyan, 0)); pg.addColorStop(.5, rgba(P.cyan, .95)); pg.addColorStop(1, rgba(P.cyan, 0));
+  }
+  for (let i = 0; i < 60; i++) {
+    const z = (i + 1 - gridPhase) * .5;
+    if (z < .98) continue;
+    const y = horizon + D / z;
+    if (y > H + 4) continue;
+    const tt = (y - horizon) / D;
+    const a = Math.pow(clamp(tt * 3, 0, 1), .9) * boost;
+    const lw = .7 + 2.4 * tt;
+    c.strokeStyle = rgba(P.accent, clamp(.85 * a, 0, 1)); c.lineWidth = lw;
+    c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke();
+    if (pg) { c.strokeStyle = pg; c.globalAlpha = clamp(a, 0, 1); c.lineWidth = lw * 1.6;
+      c.beginPath(); c.moveTo(pulseX - 420, y); c.lineTo(pulseX + 420, y); c.stroke(); c.globalAlpha = 1; }
+  }
+
+  // particules
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    p.y += p.vy * dt * P.speed; p.x += Math.sin(t * .8 + p.dx) * 8 * dt;
+    if (p.y < horizon - H * .32) { particles[i] = newParticle(rndFx, false); continue; }
+    c.globalAlpha = .35 + .5 * Math.abs(Math.sin(t * p.f + p.ph));
+    c.fillStyle = p.col;
+    if (p.r < 1.3) c.fillRect(p.x, p.y, p.r * 1.8, p.r * 1.8);
+    else { c.beginPath(); c.arc(p.x, p.y, p.r, 0, 6.283); c.fill(); }
+  }
+  c.globalAlpha = 1;
+
+  // ville : antennes et fenêtres qui clignotent
+  for (const a of antennas) {
+    if ((t * a.f + a.ph) % 1 < .14) {
+      c.fillStyle = "rgba(255,40,80,.28)"; c.beginPath(); c.arc(a.x, a.y, 8, 0, 6.283); c.fill();
+      c.fillStyle = "#ff3355"; c.beginPath(); c.arc(a.x, a.y, 2.2, 0, 6.283); c.fill();
+    }
+  }
+  c.globalCompositeOperation = "source-over";
+
+  // ville vivante
+  if (P.showCity) {
+    updateLights(dt);
+    drawBeams(c, t);
+    if (P.showTraffic) drawTraffic(c, t, dt);
+    drawGlobe(c, t);
+    if (P.showFights) { drawDrone(c, t); updateFights(dt, c); }
+  }
+}
+
+/* ---------- propriétés Lively ---------- */
+let ready = false;
+function rebuild() {
+  if (window.innerWidth < 64 || window.innerHeight < 64) { ready = false; return; }   // fenêtre pas encore dimensionnée
+  layout(); buildBg(); buildSun(); buildFront(); buildRings(); setupEq();
+  setupLights(); setupFights(); setupTraffic(); sparks = [];
+  document.documentElement.style.setProperty("--a", P.accent);
+  $("hud").classList.toggle("off", !P.showHud);
+  $("title").textContent = P.title;
+  ready = true;
+}
+let rebuildPending = false;
+function scheduleRebuild() { if (rebuildPending) return; rebuildPending = true; requestAnimationFrame(() => { rebuildPending = false; rebuild(); }); }
+
+window.livelyPropertyListener = function (name, val) {
+  switch (name) {
+    case "speed": P.speed = +val; break;
+    case "sunPos": P.sunPos = +val; scheduleRebuild(); break;
+    case "title": P.title = String(val); $("title").textContent = P.title; break;
+    case "showHud": P.showHud = !!val; $("hud").classList.toggle("off", !P.showHud); break;
+    case "showCity": P.showCity = !!val; scheduleRebuild(); break;
+    case "showFights": P.showFights = !!val; break;
+    case "mirror": P.mirror = !!val; scheduleRebuild(); break;
+    case "showTraffic": P.showTraffic = !!val; break;
+    case "fps": P.fps = [30, 60, 120][+val] || 60; break;
+    case "accent": P.accent = val; scheduleRebuild(); break;
+  }
+};
+
+window.addEventListener("resize", scheduleRebuild);
+
+// démo de test (index.html#demo) : attrape un combattant tout seul
+if (location.hash === "#demo" || location.search.indexOf("demo") >= 0) {
+  setTimeout(() => {
+    const F = fights[0]; if (!F || !F.f[0].S) return;
+    const fig = F.f[0], S = fig.S;
+    onMove(S.head[0], S.head[1]); grab(F, fig);
+    const x0 = mouse.x, y0 = mouse.y, x1 = W * .3, y1 = H * .55, t0 = performance.now();
+    const iv = setInterval(() => {
+      const k = Math.min(1, (performance.now() - t0) / 800);
+      onMove(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k);
+      if (k >= 1) clearInterval(iv);
+    }, 16);
+  }, 1000);
+  setTimeout(() => release(), 2100);
+}
+tick();
+try { rebuild(); } catch (e) { ready = false; }
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

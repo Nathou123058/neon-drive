@@ -1,0 +1,33 @@
+# Compile Neon Arsenal + l'installateur, puis crée dist\NeonDrive.zip
+$ErrorActionPreference = "Stop"
+$root = $PSScriptRoot
+$dist = Join-Path $root "dist"
+New-Item -ItemType Directory -Force $dist | Out-Null
+
+# compilateur : Roslyn de Visual Studio si dispo (sinon celui de .NET Framework)
+$csc = $null
+$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+if (Test-Path $vswhere) {
+    $vs = & $vswhere -latest -products * -property installationPath
+    if ($vs) { $c = Join-Path $vs "MSBuild\Current\Bin\Roslyn\csc.exe"; if (Test-Path $c) { $csc = $c } }
+}
+if (-not $csc) { $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" }
+Write-Host "Compilateur : $csc"
+
+$fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
+$refs = "WPF\PresentationFramework.dll", "WPF\PresentationCore.dll", "WPF\WindowsBase.dll", "System.Xaml.dll", "System.dll", "System.Core.dll", "mscorlib.dll" |
+    ForEach-Object { "/r:$fw\$_" }
+$common = @("/nologo", "/nostdlib", "/noconfig", "/target:winexe", "/optimize+") + $refs
+
+& $csc @common /platform:x64 "/out:$dist\NeonArsenal.exe" "$root\arsenal\NeonArsenal.cs"
+if ($LASTEXITCODE) { throw "Echec de la compilation de NeonArsenal" }
+
+$res = @("/resource:$dist\NeonArsenal.exe,NeonArsenal.exe")
+foreach ($f in "index.html", "LivelyInfo.json", "LivelyProperties.json", "thumbnail.jpg") { $res += "/resource:$root\wallpaper\$f,wall.$f" }
+& $csc @common /platform:anycpu "/out:$dist\NeonDrive-Setup.exe" $res "$root\setup\NeonDriveSetup.cs"
+if ($LASTEXITCODE) { throw "Echec de la compilation de l'installateur" }
+
+$zip = Join-Path $dist "NeonDrive.zip"
+if (Test-Path $zip) { Remove-Item $zip }
+Compress-Archive -Path "$dist\NeonDrive-Setup.exe", "$root\setup\LISEZMOI.txt" -DestinationPath $zip -CompressionLevel Optimal
+Write-Host ("OK : {0} ({1:N0} Ko)" -f $zip, ((Get-Item $zip).Length / 1KB))

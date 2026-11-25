@@ -1,0 +1,25 @@
+NEON DRIVE — fond d'écran animé cyberpunk + caisse Arsenal
+=============================================================
+
+1. Lance NeonDrive-Setup.exe
+   (Si Windows affiche « Windows a protégé votre ordinateur » : clique sur
+   « Informations complémentaires » puis « Exécuter quand même ». C'est normal
+   pour un programme fait maison qui n'est pas signé.)
+
+2. Coche ce que tu veux et clique sur INSTALLER :
+   - Fond d'écran animé : ville néon, combats de sabres sur les toits,
+     horloge. Installe Lively Wallpaper (gratuit) si tu ne l'as pas.
+     Astuce : clique-glisse un combattant pour l'attraper et le lâcher
+     au premier plan !
+   - Caisse Arsenal : range les icônes du bureau.
+     Double-clic sur la caisse = les icônes sortent (animation).
+     Elles se rangent toutes seules au bout de 5 minutes.
+     Glisse une appli ou un fichier SUR la caisse pour l'ajouter au bureau.
+     Clic-glisser la caisse pour la déplacer.
+     Clic droit sur la caisse = menu (ranger / quitter).
+
+3. Pour tout enlever : relance NeonDrive-Setup.exe > « Tout désinstaller ».
+
+Réglages du fond d'écran (vitesse, couleur, texte, ville à gauche ou à
+droite, combats, voitures...) : ouvre Lively Wallpaper > Neon Drive >
+Personnaliser.

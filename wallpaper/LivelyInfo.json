@@ -1,0 +1,14 @@
+{
+  "AppVersion": "2.2.1.0",
+  "Title": "Neon Drive",
+  "Thumbnail": "thumbnail.jpg",
+  "Preview": "",
+  "Desc": "Synthwave cyberpunk violet/cyan pour 2 écrans : grille néon, soleil rétro, ville, étoiles filantes, horloge HUD réactive au son.",
+  "Author": "Claude",
+  "License": "",
+  "Contact": "",
+  "Type": 2,
+  "FileName": "index.html",
+  "Arguments": null,
+  "IsAbsolutePath": false
+}

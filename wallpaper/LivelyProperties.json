@@ -1,0 +1,12 @@
+{
+  "speed": { "type": "slider", "value": 1, "text": "Vitesse", "min": 0.2, "max": 3, "step": 0.1 },
+  "sunPos": { "type": "slider", "value": 75, "text": "Position du soleil (%)", "min": 10, "max": 90, "step": 1 },
+  "accent": { "type": "color", "value": "#b026ff", "text": "Couleur principale" },
+  "title": { "type": "textbox", "value": "NEON // PLAYER ONE", "text": "Texte sous l'horloge" },
+  "showHud": { "type": "checkbox", "value": true, "text": "Afficher l'horloge" },
+  "mirror": { "type": "checkbox", "value": true, "text": "Ville sur l'écran de gauche" },
+  "showCity": { "type": "checkbox", "value": true, "text": "Afficher la ville" },
+  "showFights": { "type": "checkbox", "value": true, "text": "Combats sur les toits" },
+  "showTraffic": { "type": "checkbox", "value": true, "text": "Voitures volantes" },
+  "fps": { "type": "dropdown", "value": 0, "text": "Images par seconde", "items": ["30", "60", "120"] }
+}

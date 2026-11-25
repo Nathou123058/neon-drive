@@ -1,0 +1,822 @@
+// Neon Arsenal — une caisse holographique sur le bureau qui range / ressort les icônes.
+// Double-clic : les icônes sortent de la caisse (animation) puis redeviennent les vraies icônes.
+// Au bout de 5 minutes : elles se rangent (sans animation).
+// Clic droit : menu (ranger maintenant / quitter et réafficher les icônes).
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+
+namespace NeonArsenal
+{
+    // ------------------------------------------------------------------ Win32
+    static class Native
+    {
+        public delegate bool EnumProc(IntPtr h, IntPtr l);
+        [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string name);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string name);
+        [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+        [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder sb, int max);
+        [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int idx);
+        [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr h, int idx, int val);
+        [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT pt);
+        [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr h);
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        public static extern IntPtr SHGetFileInfo(IntPtr pidl, uint attr, ref SHFILEINFO psfi, uint cb, uint flags);
+        [DllImport("shell32.dll", EntryPoint = "#727")]
+        public static extern int SHGetImageList(int iImageList, ref Guid riid, out IImageList ppv);
+
+        public const int GWL_EXSTYLE = -20, WS_EX_TOOLWINDOW = 0x80, WS_EX_TRANSPARENT = 0x20, WS_EX_NOACTIVATE = 0x08000000;
+        public const uint SWP_NOMOVE = 2, SWP_NOSIZE = 1, SWP_NOACTIVATE = 0x10;
+
+        public static string ClassOf(IntPtr h)
+        {
+            var sb = new System.Text.StringBuilder(64);
+            GetClassName(h, sb, 64);
+            return sb.ToString();
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct SHFILEINFO
+    {
+        public IntPtr hIcon; public int iIcon; public uint dwAttributes;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szDisplayName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)] public string szTypeName;
+    }
+
+    // ------------------------------------------------------------------ COM (Shell)
+    [ComImport, Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39")] class ShellWindowsCo { }
+
+    [ComImport, Guid("85CB6900-4D95-11CF-960C-0080C7F4EE85"), InterfaceType(ComInterfaceType.InterfaceIsDual)]
+    interface IShellWindows
+    {
+        int Count { get; }
+        [return: MarshalAs(UnmanagedType.IDispatch)] object Item([In, MarshalAs(UnmanagedType.Struct)] object index);
+        [return: MarshalAs(UnmanagedType.IUnknown)] object _NewEnum();
+        int Register([In, MarshalAs(UnmanagedType.IDispatch)] object pid, [In] int hwnd, [In] int swClass);
+        int RegisterPending([In] int threadId, [In, MarshalAs(UnmanagedType.Struct)] ref object loc, [In, MarshalAs(UnmanagedType.Struct)] ref object root, [In] int swClass);
+        void Revoke([In] int cookie);
+        void OnNavigate([In] int cookie, [In, MarshalAs(UnmanagedType.Struct)] ref object loc);
+        void OnActivated([In] int cookie, [In] bool active);
+        [return: MarshalAs(UnmanagedType.IDispatch)]
+        object FindWindowSW([In, MarshalAs(UnmanagedType.Struct)] ref object loc, [In, MarshalAs(UnmanagedType.Struct)] ref object root,
+                            [In] int swClass, out int hwnd, [In] int options);
+    }
+
+    [ComImport, Guid("6D5140C1-7436-11CE-8034-00AA006009FA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IServiceProviderCom { [PreserveSig] int QueryService(ref Guid sid, ref Guid iid, out IntPtr ppv); }
+
+    [ComImport, Guid("000214E2-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellBrowser
+    {
+        [PreserveSig] int GetWindow(out IntPtr h);
+        [PreserveSig] int ContextSensitiveHelp(int enter);
+        [PreserveSig] int InsertMenusSB(IntPtr a, IntPtr b);
+        [PreserveSig] int SetMenuSB(IntPtr a, IntPtr b, IntPtr c);
+        [PreserveSig] int RemoveMenusSB(IntPtr a);
+        [PreserveSig] int SetStatusTextSB(IntPtr a);
+        [PreserveSig] int EnableModelessSB(int e);
+        [PreserveSig] int TranslateAcceleratorSB(IntPtr a, short b);
+        [PreserveSig] int BrowseObject(IntPtr a, uint b);
+        [PreserveSig] int GetViewStateStream(uint a, out IntPtr b);
+        [PreserveSig] int GetControlWindow(uint a, out IntPtr b);
+        [PreserveSig] int SendControlMsg(uint a, uint b, IntPtr c, IntPtr d, out IntPtr e);
+        [PreserveSig] int QueryActiveShellView(out IntPtr view);
+    }
+
+    [ComImport, Guid("cde725b0-ccc9-4519-917e-325d72fab4ce"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IFolderView
+    {
+        [PreserveSig] int GetCurrentViewMode(out uint mode);
+        [PreserveSig] int SetCurrentViewMode(uint mode);
+        [PreserveSig] int GetFolder(ref Guid riid, out IntPtr ppv);
+        [PreserveSig] int Item(int index, out IntPtr pidl);
+        [PreserveSig] int ItemCount(uint flags, out int count);
+        [PreserveSig] int Items(uint flags, ref Guid riid, out IntPtr ppv);
+        [PreserveSig] int GetSelectionMarkedItem(out int i);
+        [PreserveSig] int GetFocusedItem(out int i);
+        [PreserveSig] int GetItemPosition(IntPtr pidl, out POINT pt);
+        [PreserveSig] int GetSpacing(ref POINT pt);
+        [PreserveSig] int GetDefaultSpacing(out POINT pt);
+        [PreserveSig] int GetAutoArrange();
+    }
+
+    [ComImport, Guid("46EB5926-582E-4017-9FDF-E8998DAA0950"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IImageList
+    {
+        [PreserveSig] int Add(IntPtr a, IntPtr b, ref int c);
+        [PreserveSig] int ReplaceIcon(int a, IntPtr b, ref int c);
+        [PreserveSig] int SetOverlayImage(int a, int b);
+        [PreserveSig] int Replace(int a, IntPtr b, IntPtr c);
+        [PreserveSig] int AddMasked(IntPtr a, int b, ref int c);
+        [PreserveSig] int Draw(IntPtr a);
+        [PreserveSig] int Remove(int a);
+        [PreserveSig] int GetIcon(int i, int flags, ref IntPtr hicon);
+    }
+
+    // ------------------------------------------------------------------ Bureau
+    class DesktopIcon { public ImageSource Image; public double X, Y; public string Name; }   // X,Y = coin haut-gauche de l'icône, en pixels écran
+
+    static class Desktop
+    {
+        public static int IconSize = 48;
+
+        public static IntPtr DefView()
+        {
+            IntPtr dv = Native.FindWindowEx(Native.FindWindow("Progman", null), IntPtr.Zero, "SHELLDLL_DefView", null);
+            if (dv != IntPtr.Zero) return dv;
+            IntPtr found = IntPtr.Zero;
+            Native.EnumWindows((h, l) =>
+            {
+                IntPtr d = Native.FindWindowEx(h, IntPtr.Zero, "SHELLDLL_DefView", null);
+                if (d != IntPtr.Zero) { found = d; return false; }
+                return true;
+            }, IntPtr.Zero);
+            return found;
+        }
+
+        public static IntPtr ListView()
+        {
+            IntPtr dv = DefView();
+            return dv == IntPtr.Zero ? IntPtr.Zero : Native.FindWindowEx(dv, IntPtr.Zero, "SysListView32", null);
+        }
+
+        public static bool IconsVisible()
+        {
+            IntPtr lv = ListView();
+            return lv != IntPtr.Zero && Native.IsWindowVisible(lv);
+        }
+
+        // affiche / cache directement la vue des icônes (instantané, les positions ne bougent pas)
+        public static void SetIcons(bool show)
+        {
+            IntPtr lv = ListView();
+            if (lv == IntPtr.Zero) return;
+            if (Native.IsWindowVisible(lv) != show) Native.ShowWindow(lv, show ? 8 /*SW_SHOWNA*/ : 0 /*SW_HIDE*/);
+        }
+
+        // le réglage d'Explorer reste sur "icônes affichées" : c'est Neon Arsenal qui les range
+        public static void NormalizeShellSetting()
+        {
+            try
+            {
+                using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", true))
+                    if (k != null && Convert.ToInt32(k.GetValue("HideIcons", 0)) != 0) k.SetValue("HideIcons", 0, Microsoft.Win32.RegistryValueKind.DWord);
+            }
+            catch { }
+        }
+
+        static IFolderView GetFolderView()
+        {
+            var sw = (IShellWindows)new ShellWindowsCo();
+            object loc = 0;            // CSIDL_DESKTOP
+            object root = null;
+            int hwnd;
+            object disp = sw.FindWindowSW(ref loc, ref root, 8 /*SWC_DESKTOP*/, out hwnd, 1 /*SWFO_NEEDDISPATCH*/);
+            var sp = (IServiceProviderCom)disp;
+            Guid sid = new Guid("4C96BE40-915C-11CF-99D3-00AA004AE837"), iid = typeof(IShellBrowser).GUID;
+            IntPtr pBrowser;
+            Marshal.ThrowExceptionForHR(sp.QueryService(ref sid, ref iid, out pBrowser));
+            var browser = (IShellBrowser)Marshal.GetObjectForIUnknown(pBrowser);
+            Marshal.Release(pBrowser);
+            IntPtr pView;
+            Marshal.ThrowExceptionForHR(browser.QueryActiveShellView(out pView));
+            var fv = (IFolderView)Marshal.GetObjectForIUnknown(pView);
+            Marshal.Release(pView);
+            return fv;
+        }
+
+        public static POINT LastSpacing;
+
+        public static List<DesktopIcon> GetIcons()
+        {
+            var list = new List<DesktopIcon>();
+            var fv = GetFolderView();
+            int count;
+            Marshal.ThrowExceptionForHR(fv.ItemCount(2 /*SVGIO_ALLVIEW*/, out count));
+            POINT sp = new POINT();
+            fv.GetSpacing(ref sp);
+            LastSpacing = sp;
+            IntPtr lv = ListView();
+
+            IImageList il = null;
+            try { Guid g = typeof(IImageList).GUID; Native.SHGetImageList(IconSize > 32 ? 2 : 0, ref g, out il); } catch { }
+
+            for (int i = 0; i < count; i++)
+            {
+                IntPtr pidl;
+                if (fv.Item(i, out pidl) != 0 || pidl == IntPtr.Zero) continue;
+                try
+                {
+                    POINT pt;
+                    if (fv.GetItemPosition(pidl, out pt) != 0) continue;
+                    Native.ClientToScreen(lv, ref pt);
+                    var info = new SHFILEINFO();
+                    Native.SHGetFileInfo(pidl, 0, ref info, (uint)Marshal.SizeOf(info), 0x8 /*PIDL*/ | 0x4000 /*SYSICONINDEX*/ | 0x200 /*DISPLAYNAME*/ | 0x40 /*OVERLAYINDEX*/);
+                    ImageSource img = null;
+                    IntPtr hicon = IntPtr.Zero;
+                    int index = info.iIcon & 0xFFFFFF, overlay = (info.iIcon >> 24) & 0xFF;   // flèche de raccourci comme sur le vrai bureau
+                    if (il != null) il.GetIcon(index, 1 /*ILD_TRANSPARENT*/ | (overlay << 8), ref hicon);
+                    if (hicon == IntPtr.Zero)
+                    {
+                        var info2 = new SHFILEINFO();
+                        Native.SHGetFileInfo(pidl, 0, ref info2, (uint)Marshal.SizeOf(info2), 0x8 | 0x100 /*ICON*/);
+                        hicon = info2.hIcon;
+                    }
+                    if (hicon != IntPtr.Zero)
+                    {
+                        var bs = Imaging.CreateBitmapSourceFromHIcon(hicon, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+                        bs.Freeze(); img = bs;
+                        Native.DestroyIcon(hicon);
+                    }
+                    // GetItemPosition donne déjà le coin haut-gauche de l'icône
+                    list.Add(new DesktopIcon { Image = img, X = pt.X + Calib.DX, Y = pt.Y + Calib.DY, Name = info.szDisplayName });
+                }
+                finally { Marshal.FreeCoTaskMem(pidl); }
+            }
+            return list;
+        }
+    }
+
+    static class Calib { public static double DX = 0, DY = 2; }
+
+    // ------------------------------------------------------------------ Couleurs
+    static class C
+    {
+        public static Color Cyan = Color.FromRgb(0x00, 0xE5, 0xFF);
+        public static Color Violet = Color.FromRgb(0xB0, 0x26, 0xFF);
+        public static Color Pink = Color.FromRgb(0xFF, 0x2B, 0xD6);
+        public static Color A(Color c, byte a) { return Color.FromArgb(a, c.R, c.G, c.B); }
+        public static SolidColorBrush B(Color c, byte a = 255) { var b = new SolidColorBrush(A(c, a)); b.Freeze(); return b; }
+    }
+
+    // ------------------------------------------------------------------ Caisse
+    class BoxWindow : Window
+    {
+        const double W0 = 220, H0 = 250, CX = 110, CY = 112, S = 44;
+        static readonly double K = S * 0.866;
+        static readonly TimeSpan OpenTime = TimeSpan.FromMinutes(5);
+
+        readonly string settingsFile = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NeonArsenal", "position.txt");
+        bool isOpen; DateTime openUntil; FlyOverlay overlay;
+        Canvas lid, crate; Rectangle beam; Polygon inner; System.Windows.Shapes.Path countdown;
+        RotateTransform lidRot; TranslateTransform lidMove;
+        readonly bool noHide;
+
+        public BoxWindow(bool noHide)
+        {
+            this.noHide = noHide;
+            WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent;
+            ShowInTaskbar = false; ResizeMode = ResizeMode.NoResize; Topmost = false; ShowActivated = false;
+            Width = W0; Height = H0; Title = "Neon Arsenal";
+            LoadPosition();
+            Content = Build();
+            SourceInitialized += (s, e) =>
+            {
+                var h = new WindowInteropHelper(this).Handle;
+                Native.SetWindowLong(h, Native.GWL_EXSTYLE, Native.GetWindowLong(h, Native.GWL_EXSTYLE) | Native.WS_EX_TOOLWINDOW);
+            };
+            Loaded += (s, e) =>
+            {
+                Desktop.NormalizeShellSetting();
+                lastLv = Desktop.ListView();
+                if (!noHide) Desktop.SetIcons(false);
+                RefreshCache();
+                var tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+                tick.Tick += (a, b) => Tick();
+                tick.Start();
+                var z = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+                z.Tick += (a, b) => KeepAboveDesktop();
+                z.Start();
+            };
+            LocationChanged += (s, e) => SavePosition();
+        }
+
+        // ---------- dessin
+        static Point Lerp(Point a, Point b, double t) { return new Point(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t); }
+        static Polygon Poly(Brush fill, Brush stroke, double th, params Point[] pts)
+        {
+            return new Polygon { Points = new PointCollection(pts), Fill = fill, Stroke = stroke, StrokeThickness = th, StrokeLineJoin = PenLineJoin.Round };
+        }
+        static Polyline Line(Brush stroke, double th, params Point[] pts)
+        {
+            return new Polyline { Points = new PointCollection(pts), Stroke = stroke, StrokeThickness = th, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+        }
+        static Brush Grad(Color a, Color b, double angle = 90)
+        {
+            var g = new LinearGradientBrush(a, b, angle); g.Freeze(); return g;
+        }
+
+        UIElement Build()
+        {
+            var root = new Canvas { Width = W0, Height = H0 };
+            // zone cliquable (presque invisible)
+            root.Children.Add(Place(new Ellipse { Width = 150, Height = 190, Fill = C.B(Colors.Black, 2) }, 35, 30));
+
+            // socle holographique
+            var glow = new Ellipse { Width = 176, Height = 38, Fill = new RadialGradientBrush(C.A(C.Cyan, 120), C.A(C.Cyan, 0)) };
+            root.Children.Add(Place(glow, CX - 88, 186));
+            var ring = new Ellipse { Width = 150, Height = 28, Stroke = C.B(C.Cyan, 170), StrokeThickness = 1.3, StrokeDashArray = new DoubleCollection { 7, 4, 1.5, 4 } };
+            root.Children.Add(Place(ring, CX - 75, 191));
+            var ring2 = new Ellipse { Width = 118, Height = 21, Stroke = C.B(C.Violet, 150), StrokeThickness = 1 };
+            root.Children.Add(Place(ring2, CX - 59, 194.5));
+            countdown = new System.Windows.Shapes.Path { Stroke = C.B(C.Pink, 230), StrokeThickness = 2.2, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, Visibility = Visibility.Hidden };
+            root.Children.Add(countdown);
+            var spin = new DoubleAnimation(0, -46, TimeSpan.FromSeconds(3)) { RepeatBehavior = RepeatBehavior.Forever };
+            Timeline.SetDesiredFrameRate(spin, 20);
+            ring.BeginAnimation(Shape.StrokeDashOffsetProperty, spin);
+
+            // faisceau de lumière (à l'ouverture)
+            beam = new Rectangle { Width = K * 1.7, Height = 170, Opacity = 0, IsHitTestVisible = false,
+                Fill = Grad(C.A(C.Cyan, 0), C.A(C.Cyan, 150)) };
+            root.Children.Add(Place(beam, CX - K * 0.85, CY - S * 0.5 - 170));
+
+            // la caisse (flotte doucement)
+            crate = new Canvas { Width = W0, Height = H0, RenderTransform = new TranslateTransform() };
+            crate.Effect = new DropShadowEffect { Color = C.Cyan, BlurRadius = 16, ShadowDepth = 0, Opacity = .65 };
+            Point A = new Point(CX, CY - S), Bp = new Point(CX + K, CY - S / 2), Cp = new Point(CX, CY), D = new Point(CX - K, CY - S / 2);
+            Point Cb = new Point(CX, CY + S), Db = new Point(CX - K, CY + S / 2), Bb = new Point(CX + K, CY + S / 2);
+            var edge = C.B(C.Cyan, 235);
+            crate.Children.Add(Poly(Grad(Color.FromRgb(0x2c, 0x0f, 0x5a), Color.FromRgb(0x0c, 0x02, 0x20)), edge, 1.6, D, Cp, Cb, Db));
+            crate.Children.Add(Poly(Grad(Color.FromRgb(0x1d, 0x08, 0x44), Color.FromRgb(0x07, 0x01, 0x18)), edge, 1.6, Cp, Bp, Bb, Cb));
+            // bandes néon sur les faces
+            Func<double, double, Point> L = (u, v) => new Point(D.X + u * (Cp.X - D.X) + v * (Db.X - D.X), D.Y + u * (Cp.Y - D.Y) + v * (Db.Y - D.Y));
+            Func<double, double, Point> R = (u, v) => new Point(Cp.X + u * (Bp.X - Cp.X) + v * (Cb.X - Cp.X), Cp.Y + u * (Bp.Y - Cp.Y) + v * (Cb.Y - Cp.Y));
+            crate.Children.Add(Line(C.B(C.Violet, 220), 1.4, L(.12, .7), L(.88, .7)));
+            crate.Children.Add(Line(C.B(C.Violet, 150), 1.0, L(.25, .82), L(.75, .82)));
+            crate.Children.Add(Line(C.B(C.Pink, 240), 1.8, R(.28, .62), R(.5, .4), R(.72, .62)));
+            crate.Children.Add(Line(C.B(C.Pink, 160), 1.4, R(.28, .8), R(.5, .58), R(.72, .8)));
+            // lumière intérieure (visible quand le couvercle s'ouvre)
+            inner = Poly(new RadialGradientBrush(Color.FromArgb(255, 220, 255, 255), C.A(C.Cyan, 60)), null, 0, A, Bp, Cp, D);
+            inner.Opacity = 0;
+            crate.Children.Add(inner);
+            // couvercle
+            lid = new Canvas { Width = W0, Height = H0 };
+            lidRot = new RotateTransform(0, A.X, A.Y); lidMove = new TranslateTransform();
+            var tg = new TransformGroup(); tg.Children.Add(lidRot); tg.Children.Add(lidMove);
+            lid.RenderTransform = tg;
+            lid.Children.Add(Poly(Grad(Color.FromRgb(0x55, 0x19, 0xa0), Color.FromRgb(0x24, 0x07, 0x4e), 60), edge, 1.6, A, Bp, Cp, D));
+            Point M = new Point(CX, CY - S / 2);
+            lid.Children.Add(Poly(null, C.B(C.Cyan, 190), 1.1, Lerp(M, A, .5), Lerp(M, Bp, .5), Lerp(M, Cp, .5), Lerp(M, D, .5)));
+            lid.Children.Add(Poly(C.B(C.Pink, 200), null, 0, Lerp(M, A, .15), Lerp(M, Bp, .15), Lerp(M, Cp, .15), Lerp(M, D, .15)));
+            crate.Children.Add(lid);
+            root.Children.Add(crate);
+            var bob = new DoubleAnimation(0, -6, TimeSpan.FromSeconds(2.6)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase() };
+            Timeline.SetDesiredFrameRate(bob, 20);
+            crate.RenderTransform.BeginAnimation(TranslateTransform.YProperty, bob);
+
+            // étiquette
+            var label = new TextBlock { Text = "A R S E N A L", FontFamily = new FontFamily("Bahnschrift SemiBold, Bahnschrift, Segoe UI"), FontSize = 12,
+                Foreground = C.B(C.Cyan), Width = W0, TextAlignment = TextAlignment.Center,
+                Effect = new DropShadowEffect { Color = C.Cyan, BlurRadius = 8, ShadowDepth = 0, Opacity = .9 } };
+            root.Children.Add(Place(label, 0, 226));
+
+            root.ToolTip = "Double-clic : sortir les icônes\nGlisse une appli ou un fichier ici : il est ajouté au bureau";
+
+            // déposer une appli / un fichier sur la caisse = l'ajouter au bureau
+            root.AllowDrop = true;
+            root.DragEnter += (s, e) =>
+            {
+                e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Link : DragDropEffects.None;
+                if (e.Effects != DragDropEffects.None)
+                {
+                    inner.BeginAnimation(OpacityProperty, new DoubleAnimation(.8, TimeSpan.FromMilliseconds(150)));
+                    beam.BeginAnimation(OpacityProperty, new DoubleAnimation(.6, TimeSpan.FromMilliseconds(150)));
+                }
+                e.Handled = true;
+            };
+            root.DragOver += (s, e) => { e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Link : DragDropEffects.None; e.Handled = true; };
+            root.DragLeave += (s, e) => { if (!isOpen) AnimateLid(false); };
+            root.Drop += (s, e) =>
+            {
+                var paths = e.Data.GetData(DataFormats.FileDrop) as string[];
+                if (paths == null || paths.Length == 0) return;
+                int n = AddToDesktop(paths);
+                Log("ajouté au bureau : " + n);
+                AnimateLid(true);
+                pendingOpen = true;          // dès que la caisse a relu le bureau, elle s'ouvre avec la nouvelle icône
+                RefreshCache();
+            };
+            // double-clic = ouvrir ; maintenir + bouger = déplacer la caisse
+            bool pressed = false; Point downAt = new Point();
+            root.MouseLeftButtonDown += (s, e) =>
+            {
+                if (e.ClickCount >= 2) { pressed = false; Toggle(); e.Handled = true; return; }
+                pressed = true; downAt = e.GetPosition(this);
+            };
+            root.MouseLeftButtonUp += (s, e) => pressed = false;
+            root.MouseMove += (s, e) =>
+            {
+                if (!pressed || e.LeftButton != MouseButtonState.Pressed) return;
+                var p = e.GetPosition(this);
+                if (Math.Abs(p.X - downAt.X) + Math.Abs(p.Y - downAt.Y) > 6) { pressed = false; try { DragMove(); } catch { } }
+            };
+            var menu = new ContextMenu();
+            var m1 = new MenuItem { Header = "Sortir / ranger les icônes" }; m1.Click += (s, e) => Toggle();
+            var m2 = new MenuItem { Header = "Quitter Neon Arsenal (réafficher les icônes)" };
+            m2.Click += (s, e) => { Desktop.SetIcons(true); Application.Current.Shutdown(); };
+            menu.Items.Add(m1); menu.Items.Add(new Separator()); menu.Items.Add(m2);
+            root.ContextMenu = menu;
+            return root;
+        }
+
+        static UIElement Place(UIElement e, double x, double y) { Canvas.SetLeft(e, x); Canvas.SetTop(e, y); return e; }
+
+        // ---------- logique
+        void Toggle()
+        {
+            if (isOpen) { CloseBox(); return; }
+            OpenBox();
+        }
+
+        void OpenBox()
+        {
+            isOpen = true; openUntil = DateTime.Now + OpenTime;
+            AnimateLid(true);
+            var icons = cache;          // lu à l'avance en arrière-plan : l'animation démarre tout de suite
+            if (icons == null || icons.Count == 0) { Desktop.SetIcons(true); RefreshCache(); return; }
+            var src = PresentationSource.FromVisual(this);
+            double sx = src != null ? src.CompositionTarget.TransformToDevice.M11 : 1, sy = src != null ? src.CompositionTarget.TransformToDevice.M22 : 1;
+            var launch = new Point((Left + CX) * sx, (Top + CY - S * 0.5) * sy);
+            if (overlay != null) overlay.Close();
+            overlay = new FlyOverlay(icons, launch, sx, sy, () => Desktop.SetIcons(true));
+            overlay.Show();
+        }
+
+        void CloseBox()
+        {
+            isOpen = false;
+            if (overlay != null) { overlay.Close(); overlay = null; }
+            Desktop.SetIcons(false);
+            AnimateLid(false);
+            countdown.Visibility = Visibility.Hidden;
+            RefreshCache();             // les icônes ont pu bouger pendant qu'elles étaient sorties
+        }
+
+        // ---------- ajout au bureau (glisser-déposer sur la caisse)
+        static int AddToDesktop(string[] paths)
+        {
+            string desk = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            int n = 0;
+            foreach (var p in paths)
+            {
+                try
+                {
+                    string parent = System.IO.Path.GetDirectoryName(p.TrimEnd('\\'));
+                    if (string.Equals(parent, desk, StringComparison.OrdinalIgnoreCase)) continue;   // déjà sur le bureau
+                    string ext = System.IO.Path.GetExtension(p).ToLowerInvariant();
+                    if (ext == ".lnk" || ext == ".url")
+                        File.Copy(p, Unique(desk, System.IO.Path.GetFileNameWithoutExtension(p), ext));
+                    else
+                    {
+                        string name = Directory.Exists(p) ? System.IO.Path.GetFileName(p.TrimEnd('\\')) : System.IO.Path.GetFileNameWithoutExtension(p);
+                        CreateShortcut(Unique(desk, name, ".lnk"), p);
+                    }
+                    n++;
+                }
+                catch (Exception ex) { Log("ajout " + p + " : " + ex.Message); }
+            }
+            return n;
+        }
+
+        static string Unique(string dir, string name, string ext)
+        {
+            string f = System.IO.Path.Combine(dir, name + ext);
+            for (int i = 2; File.Exists(f); i++) f = System.IO.Path.Combine(dir, name + " (" + i + ")" + ext);
+            return f;
+        }
+
+        static void CreateShortcut(string lnk, string target)
+        {
+            var t = Type.GetTypeFromProgID("WScript.Shell");
+            object sh = Activator.CreateInstance(t);
+            object sc = t.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, sh, new object[] { lnk });
+            var st = sc.GetType();
+            st.InvokeMember("TargetPath", System.Reflection.BindingFlags.SetProperty, null, sc, new object[] { target });
+            string wd = Directory.Exists(target) ? target : System.IO.Path.GetDirectoryName(target);
+            st.InvokeMember("WorkingDirectory", System.Reflection.BindingFlags.SetProperty, null, sc, new object[] { wd });
+            st.InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, sc, null);
+        }
+
+        // ---------- cache des icônes (lecture lente ~4 s, faite hors du fil de l'interface)
+        List<DesktopIcon> cache; bool refreshing, refreshAgain, pendingOpen; DateTime lastRefresh;
+        void RefreshCache()
+        {
+            if (refreshing) { refreshAgain = true; return; }
+            refreshing = true; lastRefresh = DateTime.Now;
+            var th = new Thread(() =>
+            {
+                List<DesktopIcon> l = null; var sw = Stopwatch.StartNew();
+                try { l = Desktop.GetIcons(); } catch (Exception ex) { Log("cache: " + ex.Message); }
+                long ms = sw.ElapsedMilliseconds;
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (l != null && l.Count > 0) cache = l;
+                    refreshing = false;
+                    Log("cache: " + (l == null ? 0 : l.Count) + " icônes en " + ms + " ms");
+                    if (refreshAgain) { refreshAgain = false; RefreshCache(); return; }
+                    if (pendingOpen) { pendingOpen = false; if (!isOpen) OpenBox(); }
+                }));
+            });
+            th.SetApartmentState(ApartmentState.STA); th.IsBackground = true; th.Start();
+        }
+
+        void AnimateLid(bool open)
+        {
+            var d = TimeSpan.FromMilliseconds(open ? 220 : 0);
+            var ease = new BackEase { Amplitude = .4, EasingMode = EasingMode.EaseOut };
+            lidRot.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(open ? -24 : 0, d) { EasingFunction = ease });
+            lidMove.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(open ? -20 : 0, d) { EasingFunction = ease });
+            inner.BeginAnimation(OpacityProperty, new DoubleAnimation(open ? .95 : 0, d));
+            if (open)
+            {
+                var k = new DoubleAnimationUsingKeyFrames();
+                k.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+                k.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(180))));
+                k.KeyFrames.Add(new EasingDoubleKeyFrame(.25, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(1300))));
+                beam.BeginAnimation(OpacityProperty, k);
+            }
+            else beam.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.Zero));
+        }
+
+        IntPtr lastLv;
+        void Tick()
+        {
+            var lv = Desktop.ListView();
+            if (lv != lastLv)
+            {   // Explorer a redémarré : on range les nouvelles icônes tout de suite
+                lastLv = lv;
+                if (!isOpen && lv != IntPtr.Zero) { Desktop.SetIcons(false); RefreshCache(); }
+            }
+            bool vis = Desktop.IconsVisible();
+            if (isOpen && DateTime.Now >= openUntil) { CloseBox(); return; }
+            if (isOpen && !vis && overlay == null)
+            {   // icônes cachées autrement (menu Windows) : la caisse se referme aussi
+                isOpen = false; AnimateLid(false); countdown.Visibility = Visibility.Hidden; return;
+            }
+            if (!isOpen && vis && overlay == null)
+            {   // icônes réaffichées autrement (menu Windows) : on démarre quand même le minuteur
+                isOpen = true; openUntil = DateTime.Now + OpenTime; AnimateLid(true);
+            }
+            if (isOpen) DrawCountdown((openUntil - DateTime.Now).TotalSeconds / OpenTime.TotalSeconds);
+            else if ((DateTime.Now - lastRefresh).TotalMinutes >= 2) RefreshCache();   // nouveaux fichiers sur le bureau
+            if (overlay != null && !overlay.IsVisible) overlay = null;
+        }
+
+        void DrawCountdown(double frac)
+        {
+            frac = Math.Max(0, Math.Min(1, frac));
+            var geo = new StreamGeometry();
+            using (var g = geo.Open())
+            {
+                int n = Math.Max(2, (int)(64 * frac));
+                double rx = 75, ry = 14, cx = CX, cy = 205;
+                for (int i = 0; i <= n; i++)
+                {
+                    double a = Math.PI / 2 + (i / 64.0) * Math.PI * 2;
+                    var p = new Point(cx + Math.Cos(a) * rx, cy + Math.Sin(a) * ry);
+                    if (i == 0) g.BeginFigure(p, false, false); else g.LineTo(p, true, true);
+                }
+            }
+            geo.Freeze();
+            countdown.Data = geo;
+            countdown.Visibility = Visibility.Visible;
+        }
+
+        void KeepAboveDesktop()
+        {
+            var fg = Native.GetForegroundWindow();
+            string cls = Native.ClassOf(fg);
+            if (cls == "Progman" || cls == "WorkerW")
+            {
+                var h = new WindowInteropHelper(this).Handle;
+                Native.SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+            }
+        }
+
+        void LoadPosition()
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            var wa = SystemParameters.WorkArea;
+            Left = Math.Max(wa.Left, wa.Right - 480); Top = wa.Bottom - H0 - 30;
+            try
+            {
+                if (File.Exists(settingsFile))
+                {
+                    var p = File.ReadAllText(settingsFile).Split(';');
+                    double x = double.Parse(p[0], System.Globalization.CultureInfo.InvariantCulture), y = double.Parse(p[1], System.Globalization.CultureInfo.InvariantCulture);
+                    if (x > SystemParameters.VirtualScreenLeft - 50 && x < SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - 50) { Left = x; Top = y; }
+                }
+            }
+            catch { }
+        }
+
+        void SavePosition()
+        {
+            try
+            {
+                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(settingsFile));
+                File.WriteAllText(settingsFile, Left.ToString(System.Globalization.CultureInfo.InvariantCulture) + ";" + Top.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            catch { }
+        }
+
+        public static void Log(string s)
+        {
+            try
+            {
+                var f = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NeonArsenal", "log.txt");
+                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(f));
+                File.AppendAllText(f, DateTime.Now.ToString("s") + " " + s + Environment.NewLine);
+            }
+            catch { }
+        }
+    }
+
+    // ------------------------------------------------------------------ Animation de sortie
+    class FlyOverlay : Window
+    {
+        class Fly { public Image Img; public Line Trail; public Point P0, P1, P2; public double Start, Spin; }
+        readonly List<Fly> flies = new List<Fly>();
+        readonly Stopwatch clock = Stopwatch.StartNew();
+        readonly Action onLanded;
+        readonly double ox, oy, sx, sy, icon;
+        Ellipse shock;
+        bool landed; double landedAt;
+        const double T0 = .20, STAGGER = .42, FLIGHT = .55;
+
+        public FlyOverlay(List<DesktopIcon> icons, Point launchPx, double sx, double sy, Action onLanded)
+        {
+            this.onLanded = onLanded; this.sx = sx; this.sy = sy;
+            WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent;
+            ShowInTaskbar = false; Topmost = true; ShowActivated = false; IsHitTestVisible = false;
+            icon = Desktop.IconSize;
+
+            // zone couverte = toutes les icônes + la caisse
+            double minX = launchPx.X, minY = launchPx.Y - 260, maxX = launchPx.X, maxY = launchPx.Y;
+            foreach (var i in icons) { minX = Math.Min(minX, i.X); minY = Math.Min(minY, i.Y); maxX = Math.Max(maxX, i.X + icon); maxY = Math.Max(maxY, i.Y + icon); }
+            minX -= 40; minY -= 40; maxX += 40; maxY += 40;
+            ox = minX; oy = minY;
+            Left = minX / sx; Top = minY / sy; Width = (maxX - minX) / sx; Height = (maxY - minY) / sy;
+
+            var cv = new Canvas();
+            Content = cv;
+            shock = new Ellipse { Width = 10, Height = 10, Stroke = C.B(C.Cyan), StrokeThickness = 3, Opacity = 0,
+                Effect = new DropShadowEffect { Color = C.Cyan, BlurRadius = 14, ShadowDepth = 0 } };
+            cv.Children.Add(shock);
+            var lp = new Point(launchPx.X - ox, launchPx.Y - oy);
+            Canvas.SetLeft(shock, lp.X / sx - 5); Canvas.SetTop(shock, lp.Y / sy - 5);
+
+            var rnd = new Random();
+            var ordered = icons.OrderBy(i => Math.Pow(i.X - launchPx.X, 2) + Math.Pow(i.Y - launchPx.Y, 2)).ToList();
+            for (int k = 0; k < ordered.Count; k++)
+            {
+                var ic = ordered[k];
+                var p2 = new Point(ic.X - ox, ic.Y - oy);
+                var p0 = new Point(lp.X - icon / 2, lp.Y - icon / 2);
+                var p1 = new Point((p0.X + p2.X) / 2 + (rnd.NextDouble() - .5) * 120, Math.Min(p0.Y, p2.Y) - 120 - rnd.NextDouble() * 140);
+                var img = new Image { Source = ic.Image, Width = icon / sx, Height = icon / sy, Opacity = 0, RenderTransformOrigin = new Point(.5, .5) };
+                var tg = new TransformGroup(); tg.Children.Add(new ScaleTransform()); tg.Children.Add(new RotateTransform());
+                img.RenderTransform = tg;
+                var trail = new Line { Stroke = C.B(C.Cyan, 200), StrokeThickness = 2, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, Opacity = 0 };
+                cv.Children.Add(trail); cv.Children.Add(img);
+                flies.Add(new Fly { Img = img, Trail = trail, P0 = p0, P1 = p1, P2 = p2,
+                    Start = T0 + STAGGER * k / Math.Max(1, ordered.Count), Spin = (rnd.NextDouble() - .5) * 60 });
+            }
+
+            SourceInitialized += (s, e) =>
+            {
+                var h = new WindowInteropHelper(this).Handle;
+                Native.SetWindowLong(h, Native.GWL_EXSTYLE, Native.GetWindowLong(h, Native.GWL_EXSTYLE) | Native.WS_EX_TOOLWINDOW | Native.WS_EX_TRANSPARENT | Native.WS_EX_NOACTIVATE);
+            };
+            CompositionTarget.Rendering += OnFrame;
+            Closed += (s, e) => CompositionTarget.Rendering -= OnFrame;
+        }
+
+        void OnFrame(object sender, EventArgs e)
+        {
+            double t = clock.Elapsed.TotalSeconds;
+            // onde de choc à l'ouverture
+            double st = (t - .08) / .45;
+            if (st > 0 && st < 1)
+            {
+                double r = 10 + st * 160;
+                shock.Opacity = 1 - st; shock.Width = r; shock.Height = r * .35;
+                var lp = new Point(flies.Count > 0 ? flies[0].P0.X + icon / 2 : 0, flies.Count > 0 ? flies[0].P0.Y + icon / 2 : 0);
+                Canvas.SetLeft(shock, lp.X / sx - r / 2); Canvas.SetTop(shock, lp.Y / sy - r * .175 + 30);
+            }
+            else shock.Opacity = 0;
+
+            foreach (var f in flies)
+            {
+                double k = Math.Max(0, Math.Min(1, (t - f.Start) / FLIGHT));
+                if (k <= 0) continue;
+                double e1 = 1 - Math.Pow(1 - k, 3);
+                double u = 1 - e1;
+                double x = u * u * f.P0.X + 2 * u * e1 * f.P1.X + e1 * e1 * f.P2.X;
+                double y = u * u * f.P0.Y + 2 * u * e1 * f.P1.Y + e1 * e1 * f.P2.Y;
+                Canvas.SetLeft(f.Img, x / sx); Canvas.SetTop(f.Img, y / sy);
+                f.Img.Opacity = Math.Min(1, k * 6);
+                var tg = (TransformGroup)f.Img.RenderTransform;
+                var sc = (ScaleTransform)tg.Children[0]; sc.ScaleX = sc.ScaleY = .3 + .7 * e1;
+                ((RotateTransform)tg.Children[1]).Angle = f.Spin * (1 - e1);
+                // traînée lumineuse
+                double cxp = (x + icon / 2) / sx, cyp = (y + icon / 2) / sy;
+                if (k < 1)
+                {
+                    f.Trail.X2 = cxp; f.Trail.Y2 = cyp;
+                    if (double.IsNaN(f.Trail.X1) || f.Trail.X1 == 0) { f.Trail.X1 = cxp; f.Trail.Y1 = cyp; }
+                    f.Trail.X1 += (cxp - f.Trail.X1) * .35; f.Trail.Y1 += (cyp - f.Trail.Y1) * .35;
+                    f.Trail.Opacity = .7 * (1 - k);
+                }
+                else f.Trail.Opacity = 0;
+            }
+
+            double end = T0 + STAGGER + FLIGHT;
+            if (!landed && t >= end)
+            {
+                landed = true; landedAt = t;
+                try { onLanded(); } catch { }
+            }
+            if (landed)
+            {   // les vraies icônes sont déjà affichées dessous : on garde les copies un instant puis fondu doux
+                double f2 = (t - landedAt - .25) / .30;
+                if (f2 > 0) Opacity = Math.Max(0, 1 - f2);
+                if (f2 >= 1) Close();
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Calibrage (debug)
+    class CalibWindow : Window
+    {
+        public CalibWindow()
+        {
+            WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; Topmost = true; ShowInTaskbar = false;
+            Left = SystemParameters.VirtualScreenLeft; Top = SystemParameters.VirtualScreenTop;
+            Width = SystemParameters.VirtualScreenWidth; Height = SystemParameters.VirtualScreenHeight;
+            var cv = new Canvas(); Content = cv;
+            Desktop.SetIcons(true);
+            var icons = Desktop.GetIcons();
+            var lines = new List<string> { "spacing=" + Desktop.LastSpacing.X + "x" + Desktop.LastSpacing.Y + " count=" + icons.Count };
+            foreach (var i in icons)
+            {
+                var r = new Rectangle { Width = Desktop.IconSize, Height = Desktop.IconSize, Stroke = Brushes.Red, StrokeThickness = 1 };
+                Canvas.SetLeft(r, i.X - Left); Canvas.SetTop(r, i.Y - Top); cv.Children.Add(r);
+                lines.Add(i.Name + " @ " + i.X + "," + i.Y);
+            }
+            File.WriteAllLines(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NeonArsenal", "calib.txt"), lines);
+            var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(12) };
+            t.Tick += (s, e) => Application.Current.Shutdown();
+            t.Start();
+        }
+    }
+
+    // ------------------------------------------------------------------ Démarrage
+    public static class Program
+    {
+        [STAThread]
+        public static void Main(string[] args)
+        {
+            bool created;
+            using (var mutex = new Mutex(true, "NeonArsenal_SingleInstance", out created))
+            {
+                if (!created) return;
+                Directory.CreateDirectory(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NeonArsenal"));
+                var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                app.DispatcherUnhandledException += (s, e) => { BoxWindow.Log("Erreur: " + e.Exception); e.Handled = true; };
+                if (args.Contains("--calibrate")) { new CalibWindow().Show(); app.Run(); return; }
+                if (args.Contains("--bench"))
+                {
+                    var t = Stopwatch.StartNew();
+                    var l = Desktop.GetIcons();
+                    BoxWindow.Log("BENCH " + l.Count + " icônes en " + t.ElapsedMilliseconds + " ms");
+                    return;
+                }
+                new BoxWindow(args.Contains("--no-hide")).Show();
+                app.Run();
+            }
+        }
+    }
+}
