@@ -1611,12 +1611,12 @@ function updPopTick() {
   const show = !!(s && s.update) && !window.cockpitOn;
   pop.style.display = show ? "block" : "none"; if (!show) return;
   const st = s.updState;
-  $("updTxt").textContent = st === "page" ? "La page de téléchargement s'est ouverte dans ton navigateur. Télécharge NeonDrive.zip et lance l'installateur." : st === "error" ? "Impossible d'ouvrir la page. Va sur github.com/Nathou123058/neon-drive"
+  $("updTxt").textContent = st === "download" ? "Téléchargement de la mise à jour (version " + s.update + ")…" : st === "install" ? "Installation en cours : le fond d'écran va redémarrer tout seul." : st === "page" ? "Le téléchargement n'a pas marché : la page s'est ouverte, lance NeonDrive-Setup à la main." : st === "error" ? "Échec. Réessaie plus tard ou va sur github.com/Nathou123058/neon-drive"
     : "Est-ce que tu veux installer la nouvelle mise à jour de Neon Drive ? (version " + s.update + ", tu as la " + (s.version || "?") + ")";
 }
 setInterval(updPopTick, 1000);
 function updClick(x, y) {
-  if (inBox("updYes", x, y)) { fetch("http://127.0.0.1:47321/update?go=1", { cache: "no-store" }).catch(() => { }); sfx("zap"); if (EX.srv) EX.srv.updState = "page"; updPopTick(); return true; }
+  if (inBox("updYes", x, y)) { fetch("http://127.0.0.1:47321/update?go=1", { cache: "no-store" }).catch(() => { }); sfx("zap"); if (EX.srv) EX.srv.updState = "download"; updPopTick(); return true; }
   if (inBox("updNo", x, y)) { fetch("http://127.0.0.1:47321/update?later=1", { cache: "no-store" }).catch(() => { }); sfx("click"); if (EX.srv) EX.srv.update = null; updPopTick(); return true; }
   return false;
 }

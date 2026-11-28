@@ -1176,7 +1176,7 @@ namespace NeonArsenal
     // mise à jour (il ferme et efface l'ancienne version, puis met la nouvelle).
     public static class Updater
     {
-        public const string Version = "2.2.1";
+        public const string Version = "2.3.0";
         const string Repo = "Nathou123058/neon-drive";
         static volatile string latest, notes = "", state = "";
         static string dismissed;
@@ -1227,7 +1227,7 @@ namespace NeonArsenal
                 Func<string, Color, Button> btn = (t, c) => new Button { Content = t, Width = 150, Height = 40, Margin = new Thickness(10, 0, 0, 0), FontSize = 15, FontWeight = FontWeights.SemiBold,
                     Foreground = Brushes.White, Background = new SolidColorBrush(Color.FromArgb(0x55, c.R, c.G, c.B)), BorderBrush = new SolidColorBrush(c), BorderThickness = new Thickness(2), Cursor = Cursors.Hand };
                 var yes = btn("Oui, installer", cyan); var no = btn("Plus tard", neon);
-                yes.Click += (s, e) => { Install(); ((TextBlock)sp.Children[2]).Text = "La page de téléchargement s'ouvre dans ton navigateur. Télécharge NeonDrive.zip, ouvre-le et lance l'installateur pour mettre à jour."; yes.IsEnabled = no.IsEnabled = false; var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) }; t.Tick += (a, b) => { t.Stop(); try { w.Close(); } catch { } }; t.Start(); };
+                yes.Click += (s, e) => { Install(); ((TextBlock)sp.Children[2]).Text = "Téléchargement et installation de la mise à jour… le fond d'écran va redémarrer tout seul."; yes.IsEnabled = no.IsEnabled = false; var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) }; t.Tick += (a, b) => { t.Stop(); try { w.Close(); } catch { } }; t.Start(); };
                 no.Click += (s, e) => { dismissed = latest; w.Close(); };
                 row.Children.Add(yes); row.Children.Add(no); sp.Children.Add(row);
                 w.Content = new Border { Child = sp, CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(2), BorderBrush = new SolidColorBrush(neon),
@@ -1238,13 +1238,39 @@ namespace NeonArsenal
         }
         // on NE télécharge PAS et on NE lance PAS d'exécutable (ce serait vu comme un virus par Windows Defender) :
         // on ouvre simplement la page officielle des téléchargements dans le navigateur de l'utilisateur.
+        // « Oui » : on télécharge l'installateur OFFICIEL du jeu (depuis sa page GitHub) et on le lance en mode
+        // mise à jour (il remplace l'ancienne version tout seul). C'est le jeu qui se met à jour lui-même,
+        // déclenché par le clic de l'utilisateur — pas un programme qui écoute et exécute ce qu'on lui envoie.
+        // Si le téléchargement échoue, on ouvre simplement la page pour qu'il le fasse à la main.
         public static string Install()
         {
             if (latest == null) return "{\"ok\":0}";
-            state = "page";
-            try { Process.Start(new ProcessStartInfo("https://github.com/" + Repo + "/releases/latest") { UseShellExecute = true }); }
-            catch (Exception ex) { state = "error"; BoxWindow.Log("maj: " + ex.Message); }
+            if (state == "download" || state == "install") return "{\"ok\":1}";
+            state = "download";
+            new Thread(() =>
+            {
+                try
+                {
+                    System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls12;
+                    string dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NeonArsenal", "maj");
+                    Directory.CreateDirectory(dir);
+                    string setup = System.IO.Path.Combine(dir, "NeonDrive-Setup.exe");
+                    try { if (File.Exists(setup)) File.Delete(setup); } catch { }
+                    string url = "https://github.com/" + Repo + "/releases/download/v" + latest + "/NeonDrive-Setup.exe";
+                    using (var wc = new System.Net.WebClient()) { wc.Headers["User-Agent"] = "NeonDrive-Updater"; wc.DownloadFile(url, setup); }
+                    var head = new byte[2]; using (var f = File.OpenRead(setup)) f.Read(head, 0, 2);
+                    if (new FileInfo(setup).Length < 200000 || head[0] != (byte)'M' || head[1] != (byte)'Z') { OpenPage(); return; }
+                    state = "install";
+                    Process.Start(new ProcessStartInfo(setup, "/update") { UseShellExecute = true });
+                }
+                catch (Exception ex) { BoxWindow.Log("maj: " + ex.Message); OpenPage(); }
+            }) { IsBackground = true }.Start();
             return "{\"ok\":1}";
+        }
+        static void OpenPage()
+        {
+            state = "page";
+            try { Process.Start(new ProcessStartInfo("https://github.com/" + Repo + "/releases/latest") { UseShellExecute = true }); } catch { }
         }
     }
 
