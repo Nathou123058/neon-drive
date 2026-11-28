@@ -1197,7 +1197,7 @@ namespace NeonArsenal
                 var url = System.Text.RegularExpressions.Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"(https://github\\.com/" + Repo.Replace("/", "\\/") + "/releases/download/[^\"]+/NeonDrive-Setup\\.exe)\"");
                 var body = System.Text.RegularExpressions.Regex.Match(json, "\"body\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.){0,400})");
                 if (!tag.Success || !url.Success) return;
-                if (Newer(tag.Groups[1].Value, Version)) { latest = tag.Groups[1].Value; exeUrl = url.Groups[1].Value; notes = body.Success ? body.Groups[1].Value : ""; }
+                if (Newer(tag.Groups[1].Value, Version)) { bool fresh = latest != tag.Groups[1].Value; latest = tag.Groups[1].Value; exeUrl = url.Groups[1].Value; notes = body.Success ? body.Groups[1].Value : ""; if (fresh) Ask(); }
             }
         }
         static bool Newer(string a, string b) { Version va, vb; return System.Version.TryParse(a, out va) && System.Version.TryParse(b, out vb) && va > vb; }
@@ -1207,7 +1207,36 @@ namespace NeonArsenal
             if (latest != null && latest != dismissed) s += ",\"update\":\"" + latest + "\",\"notes\":\"" + notes.Replace("\\n", " ").Replace("\\r", "") + "\",\"updState\":\"" + state + "\"";
             return s;
         }
-        public static string Later() { dismissed = latest; return "{\"ok\":1}"; }
+        public static string Later() { dismissed = latest; if (popup != null) Application.Current.Dispatcher.BeginInvoke(new Action(() => { try { popup.Close(); } catch { } popup = null; })); return "{\"ok\":1}"; }
+        // une vraie fenêtre Windows, au premier plan : on la voit même si le bureau est caché
+        static Window popup;
+        public static void Ask(string forceVersion = null)
+        {
+            var app = Application.Current; if (app == null) return;
+            app.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (popup != null) return;
+                string v = forceVersion ?? latest;
+                var neon = Color.FromRgb(0xff, 0x2b, 0xd6); var cyan = Color.FromRgb(0x00, 0xe5, 0xff);
+                var w = new Window { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, AllowsTransparency = true, Background = Brushes.Transparent,
+                    Topmost = true, ShowInTaskbar = true, Width = 520, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterScreen, Title = "Neon Drive" };
+                var sp = new StackPanel { Margin = new Thickness(26, 22, 26, 22) };
+                sp.Children.Add(new TextBlock { Text = "NEON DRIVE · MISE À JOUR", Foreground = new SolidColorBrush(neon), FontSize = 15, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 10) });
+                sp.Children.Add(new TextBlock { Text = "Est-ce que tu veux installer la nouvelle mise à jour de Neon Drive ?", Foreground = Brushes.White, FontSize = 19, TextWrapping = TextWrapping.Wrap });
+                sp.Children.Add(new TextBlock { Text = "Version " + v + " (tu as la " + Version + "). L'ancienne version sera remplacée automatiquement.", Foreground = new SolidColorBrush(Color.FromRgb(0xc9, 0xb8, 0xf0)), FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 16) });
+                var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+                Func<string, Color, Button> btn = (t, c) => new Button { Content = t, Width = 150, Height = 40, Margin = new Thickness(10, 0, 0, 0), FontSize = 15, FontWeight = FontWeights.SemiBold,
+                    Foreground = Brushes.White, Background = new SolidColorBrush(Color.FromArgb(0x55, c.R, c.G, c.B)), BorderBrush = new SolidColorBrush(c), BorderThickness = new Thickness(2), Cursor = Cursors.Hand };
+                var yes = btn("Oui, installer", cyan); var no = btn("Plus tard", neon);
+                yes.Click += (s, e) => { Install(); ((TextBlock)sp.Children[2]).Text = "Téléchargement… Neon Drive va se mettre à jour tout seul."; yes.IsEnabled = no.IsEnabled = false; var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) }; t.Tick += (a, b) => { t.Stop(); try { w.Close(); } catch { } }; t.Start(); };
+                no.Click += (s, e) => { dismissed = latest; w.Close(); };
+                row.Children.Add(yes); row.Children.Add(no); sp.Children.Add(row);
+                w.Content = new Border { Child = sp, CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(2), BorderBrush = new SolidColorBrush(neon),
+                    Background = new SolidColorBrush(Color.FromArgb(0xF2, 0x14, 0x06, 0x22)), Effect = new DropShadowEffect { Color = neon, BlurRadius = 24, ShadowDepth = 0, Opacity = .7 } };
+                w.Closed += (s, e) => popup = null;
+                popup = w; w.Show(); w.Activate();
+            }));
+        }
         public static string Install()
         {
             if (latest == null || exeUrl == null) return "{\"ok\":0}";
@@ -1245,6 +1274,7 @@ namespace NeonArsenal
                 Directory.CreateDirectory(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NeonArsenal"));
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 app.DispatcherUnhandledException += (s, e) => { BoxWindow.Log("Erreur: " + e.Exception); e.Handled = true; };
+                if (args.Contains("--update-test")) { Updater.Ask("9.9.9"); app.Run(); return; }          // aperçu de la fenêtre de mise à jour
                 if (args.Contains("--calibrate")) { new CalibWindow().Show(); app.Run(); return; }
                 if (args.Contains("--bench"))
                 {
