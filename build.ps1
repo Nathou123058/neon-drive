@@ -17,9 +17,10 @@ Write-Host "Compilateur : $csc"
 $fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
 $refs = "WPF\PresentationFramework.dll", "WPF\PresentationCore.dll", "WPF\WindowsBase.dll", "System.Xaml.dll", "System.dll", "System.Core.dll", "mscorlib.dll" |
     ForEach-Object { "/r:$fw\$_" }
-$common = @("/nologo", "/nostdlib", "/noconfig", "/target:winexe", "/optimize+") + $refs
+$manifest = Join-Path $root "app.manifest"       # identité + manifeste : un .exe anonyme est pris pour un virus
+$common = @("/nologo", "/nostdlib", "/noconfig", "/target:winexe", "/optimize+", "/win32manifest:$manifest") + $refs
 
-& $csc @common /platform:x64 "/out:$dist\NeonArsenal.exe" "$root\arsenal\NeonArsenal.cs"
+& $csc @common /platform:x64 "/out:$dist\NeonArsenal.exe" "$root\arsenal\NeonArsenal.cs" "$root\arsenal\AssemblyInfo.cs"
 if ($LASTEXITCODE) { throw "Echec de la compilation de NeonArsenal" }
 
 $res = @("/resource:$dist\NeonArsenal.exe,NeonArsenal.exe")
@@ -28,7 +29,7 @@ foreach ($f in "index.html", "LivelyInfo.json", "LivelyProperties.json", "thumbn
     $res += "/resource:$root\saisons\$f,saisons.$f"
 }
 foreach ($f in Get-ChildItem "$root\wallpaper\game-*.js") { $res += "/resource:$($f.FullName),wall.$($f.Name)" }   # le jeu 3D
-& $csc @common /platform:anycpu "/out:$dist\NeonDrive-Setup.exe" $res "$root\setup\NeonDriveSetup.cs"
+& $csc @common /platform:anycpu "/out:$dist\NeonDrive-Setup.exe" $res "$root\setup\NeonDriveSetup.cs" "$root\setup\AssemblyInfo.cs"
 if ($LASTEXITCODE) { throw "Echec de la compilation de l'installateur" }
 
 $zip = Join-Path $dist "NeonDrive.zip"
