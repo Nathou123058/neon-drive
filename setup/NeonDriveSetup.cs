@@ -19,10 +19,12 @@ namespace NeonDriveSetup
     public static class Program
     {
         [STAThread]
-        public static void Main()
+        public static void Main(string[] args)
         {
             var app = new Application();
-            app.Run(new SetupWindow());
+            var w = new SetupWindow();
+            if (args.Contains("/update")) w.AutoUpdate();          // lancé par la caisse : met à jour tout seul
+            app.Run(w);
         }
     }
 
@@ -30,18 +32,21 @@ namespace NeonDriveSetup
     {
         static readonly Color Cyan = Color.FromRgb(0, 229, 255), Violet = Color.FromRgb(176, 38, 255), Pink = Color.FromRgb(255, 43, 214);
         readonly CheckBox cbWall, cbBox, cbStart;
+        readonly RadioButton rbNeon, rbSeasons;
         readonly TextBlock status;
         readonly Button install, uninstall;
 
         static string AppDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NeonDrive"); } }
         static string LivelyData { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Lively Wallpaper"); } }
         static string WallDir { get { return Path.Combine(LivelyData, "Library", "wallpapers", "NeonDrive"); } }
+        static string SeasonsDir { get { return Path.Combine(LivelyData, "Library", "wallpapers", "QuatreSaisons"); } }
+        bool useSeasons;
         static string StartupLnk { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "Neon Arsenal.lnk"); } }
 
         public SetupWindow()
         {
             Title = "Neon Drive — Installation";
-            Width = 560; Height = 520; ResizeMode = ResizeMode.NoResize; WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            Width = 560; Height = 640; ResizeMode = ResizeMode.NoResize; WindowStartupLocation = WindowStartupLocation.CenterScreen;
             var bg = new LinearGradientBrush(Color.FromRgb(0x0b, 0x02, 0x20), Color.FromRgb(0x1d, 0x06, 0x3d), 90);
             Background = bg;
             FontFamily = new FontFamily("Bahnschrift, Segoe UI");
@@ -51,16 +56,22 @@ namespace NeonDriveSetup
                 Foreground = new LinearGradientBrush(Violet, Cyan, 0),
                 Effect = new DropShadowEffect { Color = Violet, BlurRadius = 22, ShadowDepth = 0, Opacity = .9 } };
             root.Children.Add(title);
-            root.Children.Add(new TextBlock { Text = "Fond d'écran animé cyberpunk  ·  caisse Arsenal pour les icônes", FontSize = 14,
+            root.Children.Add(new TextBlock { Text = "Fonds d'écran animés  ·  caisse Arsenal pour les icônes", FontSize = 14,
                 Foreground = new SolidColorBrush(Color.FromRgb(0xd9, 0xc8, 0xff)), Margin = new Thickness(2, 2, 0, 14) });
             root.Children.Add(new Border { Height = 2, Margin = new Thickness(0, 0, 0, 16), Background = new LinearGradientBrush(Pink, Cyan, 0) });
 
-            cbWall = Check("Fond d'écran animé Neon Drive",
-                "Ville néon, combats de sabres sur les toits (attrape-les à la souris !), horloge. Installe Lively Wallpaper si besoin.");
+            cbWall = Check("Fond d'écran animé", "Installe Lively Wallpaper (gratuit) si besoin. Les deux fonds sont ajoutés, celui choisi est appliqué :");
+            cbWall.Margin = new Thickness(0, 0, 0, 6);
+            rbSeasons = Radio("Quatre Saisons", "Paysage doux qui change avec les saisons : bonshommes de neige, lapins, plage, citrouilles… tout s'attrape à la souris.");
+            rbNeon = Radio("Neon Drive", "Ville cyberpunk néon, combats de sabres sur les toits, horloge HUD.");
+            rbSeasons.IsChecked = true;
+            var radios = new StackPanel { Margin = new Thickness(26, 0, 0, 10) };
+            radios.Children.Add(rbSeasons); radios.Children.Add(rbNeon);
+            cbWall.Checked += (s, e) => radios.IsEnabled = true; cbWall.Unchecked += (s, e) => radios.IsEnabled = false;
             cbBox = Check("Caisse Arsenal",
                 "Range les icônes du bureau. Double-clic sur la caisse : elles en sortent. Elles se rangent toutes seules après 5 min.");
             cbStart = Check("Lancer la caisse au démarrage de Windows", "Sinon elle ne revient pas après un redémarrage.");
-            root.Children.Add(cbWall); root.Children.Add(cbBox); root.Children.Add(cbStart);
+            root.Children.Add(cbWall); root.Children.Add(radios); root.Children.Add(cbBox); root.Children.Add(cbStart);
             cbBox.Checked += (s, e) => cbStart.IsEnabled = true;
             cbBox.Unchecked += (s, e) => { cbStart.IsEnabled = false; cbStart.IsChecked = false; };
 
@@ -89,11 +100,33 @@ namespace NeonDriveSetup
             return new CheckBox { Content = sp, IsChecked = true, Margin = new Thickness(0, 0, 0, 12), VerticalContentAlignment = VerticalAlignment.Top };
         }
 
+        RadioButton Radio(string title, string sub)
+        {
+            var sp = new StackPanel();
+            sp.Children.Add(new TextBlock { Text = title, FontSize = 14, Foreground = Brushes.White, FontWeight = FontWeights.SemiBold });
+            sp.Children.Add(new TextBlock { Text = sub, FontSize = 12, TextWrapping = TextWrapping.Wrap, Width = 410, Foreground = new SolidColorBrush(Color.FromRgb(0xa9, 0x98, 0xd8)) });
+            return new RadioButton { Content = sp, GroupName = "wall", Margin = new Thickness(0, 0, 0, 8), VerticalContentAlignment = VerticalAlignment.Top };
+        }
+
         void Say(string s) { Dispatcher.Invoke(() => status.Text = s); }
+
+        // mise à jour automatique : on remplace l'ancienne version (fond d'écran + caisse) sans rien demander
+        public void AutoUpdate()
+        {
+            Loaded += async (s, e) =>
+            {
+                install.IsEnabled = uninstall.IsEnabled = false; useSeasons = false;
+                Say("Mise à jour de Neon Drive…");
+                try { await Task.Run(() => Install(true, true, File.Exists(StartupLnk))); Say("Mise à jour terminée ! Neon Drive est à jour."); }
+                catch (Exception ex) { Say("Erreur pendant la mise à jour : " + ex.Message); }
+                await Task.Delay(3000); Close();
+            };
+        }
 
         async Task Run(Action<bool, bool, bool> job)
         {
             bool w = cbWall.IsChecked == true, b = cbBox.IsChecked == true, st = cbStart.IsChecked == true;
+            useSeasons = rbSeasons.IsChecked == true;
             install.IsEnabled = uninstall.IsEnabled = false;
             try { await Task.Run(() => job(w, b, st)); }
             catch (Exception ex) { Say("Erreur : " + ex.Message); }
@@ -131,10 +164,24 @@ namespace NeonDriveSetup
                         return;
                     }
                 }
-                Say("Copie du fond d'écran…");
-                Directory.CreateDirectory(WallDir);
+                // on REMPLACE l'ancienne version : on ferme le fond d'écran en cours, puis on efface les anciens fichiers
+                if (Process.GetProcessesByName("Lively").Length > 0)
+                {
+                    Say("Fermeture de l'ancien fond d'écran…");
+                    RunWait(lively, "closewp --monitor -1", 15000);
+                    Thread.Sleep(3000);
+                }
+                foreach (var d in new[] { WallDir, SeasonsDir })
+                    for (int t = 0; t < 5 && Directory.Exists(d); t++) { try { Directory.Delete(d, true); } catch { Thread.Sleep(1000); } }
+                Say("Copie des fonds d'écran…");
+                Directory.CreateDirectory(WallDir); Directory.CreateDirectory(SeasonsDir);
                 foreach (var f in new[] { "index.html", "LivelyInfo.json", "LivelyProperties.json", "thumbnail.jpg" })
+                {
                     Extract("wall." + f, Path.Combine(WallDir, f));
+                    Extract("saisons." + f, Path.Combine(SeasonsDir, f));
+                }
+                foreach (var res in Assembly.GetExecutingAssembly().GetManifestResourceNames())     // le jeu 3D (game-*.js)
+                    if (res.StartsWith("wall.game-")) Extract(res, Path.Combine(WallDir, res.Substring(5)));
 
                 string settings = Path.Combine(LivelyData, "Settings.json");
                 if (Process.GetProcessesByName("Lively").Length == 0)
@@ -159,12 +206,13 @@ namespace NeonDriveSetup
                 }
                 Say("Application du fond d'écran…");
                 Thread.Sleep(1500);
-                RunWait(lively, "setwp --file \"" + WallDir + "\"", 20000);
+                RunWait(lively, "setwp --file \"" + (useSeasons ? SeasonsDir : WallDir) + "\"", 20000);
             }
 
             if (box) StartBox();
             Say("Terminé ! " + (box ? "Double-clique sur la caisse ARSENAL pour sortir tes icônes. " : "") +
-                (wall ? "Tu peux attraper les combattants sur les toits avec la souris." : ""));
+                (wall ? (useSeasons ? "Attrape les bonshommes de neige, le lapin, le ballon ou les citrouilles avec la souris, et clique dans le paysage !"
+                                    : "Tu peux attraper les combattants sur les toits avec la souris.") : ""));
         }
 
         void StartBox()
@@ -182,11 +230,12 @@ namespace NeonDriveSetup
             try { if (File.Exists(StartupLnk)) File.Delete(StartupLnk); } catch { }
             try { if (Directory.Exists(AppDir)) Directory.Delete(AppDir, true); } catch { }
             string lively = FindLively();
-            if (lively != null && Directory.Exists(WallDir))
+            if (lively != null && (Directory.Exists(WallDir) || Directory.Exists(SeasonsDir)))
             {
                 RunWait(lively, "closewp --monitor -1", 15000);
                 Thread.Sleep(1500);
-                try { Directory.Delete(WallDir, true); } catch { }
+                try { if (Directory.Exists(WallDir)) Directory.Delete(WallDir, true); } catch { }
+                try { if (Directory.Exists(SeasonsDir)) Directory.Delete(SeasonsDir, true); } catch { }
             }
             Say("Neon Drive est désinstallé et tes icônes sont revenues. (Lively Wallpaper reste installé : tu peux le désinstaller depuis les Paramètres Windows.)");
         }

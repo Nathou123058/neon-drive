@@ -1,0 +1,16 @@
+{
+  "season": { "type": "dropdown", "value": 0, "text": "Saison", "items": ["Automatique (selon la date)", "Printemps", "Été", "Automne", "Hiver"] },
+  "event": { "type": "dropdown", "value": 0, "text": "Fêtes", "items": ["Automatique (selon la date)", "Aucune", "Noël", "Nouvel An", "Halloween", "Saint-Valentin", "Pâques", "Fête des mères", "Anniversaire"] },
+  "birthday": { "type": "textbox", "value": "", "text": "Date d'anniversaire (JJ/MM) : ballons et gâteau ce jour-là" },
+  "message": { "type": "textbox", "value": "", "text": "Petit message sous l'horloge (vide = message de saison)" },
+  "weather": { "type": "dropdown", "value": 0, "text": "Météo", "items": ["Automatique (change de temps en temps)", "Beau temps", "Pluie", "Brouillard"] },
+  "scarf": { "type": "dropdown", "value": 0, "text": "Écharpe du bonhomme de neige", "items": ["Rouge", "Bleue", "Verte", "Violette", "Orange"] },
+  "hat": { "type": "dropdown", "value": 0, "text": "Chapeau du bonhomme de neige", "items": ["Haut-de-forme", "Bonnet à pompon", "Sans chapeau"] },
+  "bunny": { "type": "dropdown", "value": 0, "text": "Couleur des lapins", "items": ["Blanc", "Gris", "Brun"] },
+  "sounds": { "type": "checkbox", "value": true, "text": "Petits sons" },
+  "volume": { "type": "slider", "value": 30, "text": "Volume des sons", "min": 0, "max": 100, "step": 1 },
+  "discreet": { "type": "checkbox", "value": false, "text": "Mode discret (calme, sans interactions)" },
+  "showClock": { "type": "checkbox", "value": true, "text": "Afficher l'horloge" },
+  "speed": { "type": "slider", "value": 1, "text": "Vitesse des animations", "min": 0.3, "max": 2, "step": 0.1 },
+  "fps": { "type": "dropdown", "value": 0, "text": "Images par seconde", "items": ["30", "60"] }
+}

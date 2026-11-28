@@ -283,10 +283,12 @@ namespace NeonArsenal
         Canvas lid, crate; Rectangle beam; Polygon inner; System.Windows.Shapes.Path countdown;
         RotateTransform lidRot; TranslateTransform lidMove;
         readonly bool noHide;
+        public static bool Quitting;          // seul le menu « Quitter » peut fermer la caisse (pas Alt+F4)
 
         public BoxWindow(bool noHide)
         {
             this.noHide = noHide;
+            Closing += (s, e) => { if (!Quitting) e.Cancel = true; };
             WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent;
             ShowInTaskbar = false; ResizeMode = ResizeMode.NoResize; Topmost = false; ShowActivated = false;
             Width = W0; Height = H0; Title = "Neon Arsenal";
@@ -307,7 +309,7 @@ namespace NeonArsenal
                 tick.Tick += (a, b) => Tick();
                 tick.Start();
                 var z = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
-                z.Tick += (a, b) => KeepAboveDesktop();
+                z.Tick += (a, b) => { GameCheck(); if (!gameHidden) KeepAboveDesktop(); };
                 z.Start();
             };
             LocationChanged += (s, e) => SavePosition();
@@ -434,9 +436,16 @@ namespace NeonArsenal
             };
             var menu = new ContextMenu();
             var m1 = new MenuItem { Header = "Sortir / ranger les icônes" }; m1.Click += (s, e) => Toggle();
+            var mSet = new MenuItem { Header = "Réglages des fonds d'écran…" }; mSet.Click += (s, e) => SettingsWindow.Open();
+            var mDisc = new MenuItem { Header = "Mode discret (fond calme, sans interactions)", IsCheckable = true };
+            mDisc.Click += (s, e) => { Settings.Discreet = mDisc.IsChecked; Settings.Save(); };
+            var mPause = new MenuItem { Header = "Mettre le fond d'écran en pause", IsCheckable = true };
+            mPause.Click += (s, e) => { Settings.Paused = mPause.IsChecked; Settings.Save(); };
+            menu.Opened += (s, e) => { mDisc.IsChecked = Settings.Discreet; mPause.IsChecked = Settings.Paused; };
             var m2 = new MenuItem { Header = "Quitter Neon Arsenal (réafficher les icônes)" };
-            m2.Click += (s, e) => { Desktop.SetIcons(true); Application.Current.Shutdown(); };
-            menu.Items.Add(m1); menu.Items.Add(new Separator()); menu.Items.Add(m2);
+            m2.Click += (s, e) => { Desktop.SetIcons(true); Quitting = true; BeepMute.Restore(); Application.Current.Shutdown(); };
+            menu.Items.Add(m1); menu.Items.Add(new Separator()); menu.Items.Add(mSet); menu.Items.Add(mDisc); menu.Items.Add(mPause);
+            menu.Items.Add(new Separator()); menu.Items.Add(m2);
             root.ContextMenu = menu;
             return root;
         }
@@ -464,14 +473,39 @@ namespace NeonArsenal
             overlay.Show();
         }
 
+        // rangement : les icônes rentrent dans la caisse (animation), puis le couvercle se referme
         void CloseBox()
         {
             isOpen = false;
             if (overlay != null) { overlay.Close(); overlay = null; }
-            Desktop.SetIcons(false);
-            AnimateLid(false);
             countdown.Visibility = Visibility.Hidden;
-            RefreshCache();             // les icônes ont pu bouger pendant qu'elles étaient sorties
+            var icons = cache;
+            if (icons == null || icons.Count == 0 || !Desktop.IconsVisible())
+            {
+                Desktop.SetIcons(false); AnimateLid(false); RefreshCache(); return;
+            }
+            AnimateLid(true);
+            var src = PresentationSource.FromVisual(this);
+            double sx = src != null ? src.CompositionTarget.TransformToDevice.M11 : 1, sy = src != null ? src.CompositionTarget.TransformToDevice.M22 : 1;
+            var target = new Point((Left + CX) * sx, (Top + CY - S * 0.5) * sy);
+            overlay = new FlyOverlay(icons, target, sx, sy, () => { SlamLid(); RefreshCache(); }, true, () => Desktop.SetIcons(false));
+            overlay.Show();
+        }
+
+        // le couvercle se referme d'un coup avec un petit rebond
+        void SlamLid()
+        {
+            var d = TimeSpan.FromMilliseconds(200);
+            var ease = new QuadraticEase { EasingMode = EasingMode.EaseIn };
+            lidRot.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, d) { EasingFunction = ease });
+            lidMove.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, d) { EasingFunction = ease });
+            inner.BeginAnimation(OpacityProperty, new DoubleAnimation(0, d));
+            beam.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(250)));
+            var shake = new DoubleAnimationUsingKeyFrames { BeginTime = d };
+            double[] xs = { 0, -4, 4, -2, 2, 0 };
+            for (int i = 0; i < xs.Length; i++) shake.KeyFrames.Add(new LinearDoubleKeyFrame(xs[i], KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(i * 45))));
+            var tt = crate.RenderTransform as TranslateTransform;
+            if (tt != null) tt.BeginAnimation(TranslateTransform.XProperty, shake);
         }
 
         // ---------- ajout au bureau (glisser-déposer sur la caisse)
@@ -560,9 +594,30 @@ namespace NeonArsenal
             else beam.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.Zero));
         }
 
+        // pendant le jeu 3D du fond d'écran : pas de caisse ni d'icônes (on ne lance pas d'appli en conduisant)
+        bool gameHidden;
+        void GameCheck()
+        {
+            bool game = StateServer.GameActive;
+            if (game && !gameHidden)
+            {
+                gameHidden = true;
+                if (overlay != null) { try { overlay.Close(); } catch { } overlay = null; }
+                if (isOpen) { isOpen = false; countdown.Visibility = Visibility.Hidden; AnimateLid(false); }
+                Desktop.SetIcons(false);
+                BeepMute.Mute();
+                Hide();
+            }
+            else if (!game && gameHidden)
+            {   // X : on sort de la voiture, la caisse réapparaît (fermée)
+                gameHidden = false; BeepMute.Restore(); Show(); KeepAboveDesktop(); RefreshCache();
+            }
+        }
+
         IntPtr lastLv;
         void Tick()
         {
+            if (gameHidden) return;
             var lv = Desktop.ListView();
             if (lv != lastLv)
             {   // Explorer a redémarré : on range les nouvelles icônes tout de suite
@@ -579,7 +634,11 @@ namespace NeonArsenal
             {   // icônes réaffichées autrement (menu Windows) : on démarre quand même le minuteur
                 isOpen = true; openUntil = DateTime.Now + OpenTime; AnimateLid(true);
             }
-            if (isOpen) DrawCountdown((openUntil - DateTime.Now).TotalSeconds / OpenTime.TotalSeconds);
+            if (isOpen)
+            {
+                DrawCountdown((openUntil - DateTime.Now).TotalSeconds / OpenTime.TotalSeconds);
+                if ((DateTime.Now - lastRefresh).TotalSeconds >= 20) RefreshCache();   // positions fraîches pour l'animation de rangement
+            }
             else if ((DateTime.Now - lastRefresh).TotalMinutes >= 2) RefreshCache();   // nouveaux fichiers sur le bureau
             if (overlay != null && !overlay.IsVisible) overlay = null;
         }
@@ -660,15 +719,17 @@ namespace NeonArsenal
         class Fly { public Image Img; public Line Trail; public Point P0, P1, P2; public double Start, Spin; }
         readonly List<Fly> flies = new List<Fly>();
         readonly Stopwatch clock = Stopwatch.StartNew();
-        readonly Action onLanded;
+        readonly Action onLanded, onStart;
         readonly double ox, oy, sx, sy, icon;
+        readonly bool rev;                     // true = rangement : les icônes rentrent dans la caisse
         Ellipse shock;
-        bool landed; double landedAt;
-        const double T0 = .20, STAGGER = .42, FLIGHT = .55;
+        bool landed, started; double landedAt;
+        double T0 = .20, STAGGER = .42, FLIGHT = .55;
 
-        public FlyOverlay(List<DesktopIcon> icons, Point launchPx, double sx, double sy, Action onLanded)
+        public FlyOverlay(List<DesktopIcon> icons, Point launchPx, double sx, double sy, Action onLanded, bool reverse = false, Action onStart = null)
         {
-            this.onLanded = onLanded; this.sx = sx; this.sy = sy;
+            this.onLanded = onLanded; this.onStart = onStart; this.rev = reverse; this.sx = sx; this.sy = sy;
+            if (rev) { T0 = .04; STAGGER = .38; FLIGHT = .5; }
             WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent;
             ShowInTaskbar = false; Topmost = true; ShowActivated = false; IsHitTestVisible = false;
             icon = Desktop.IconSize;
@@ -696,13 +757,15 @@ namespace NeonArsenal
                 var p2 = new Point(ic.X - ox, ic.Y - oy);
                 var p0 = new Point(lp.X - icon / 2, lp.Y - icon / 2);
                 var p1 = new Point((p0.X + p2.X) / 2 + (rnd.NextDouble() - .5) * 120, Math.Min(p0.Y, p2.Y) - 120 - rnd.NextDouble() * 140);
-                var img = new Image { Source = ic.Image, Width = icon / sx, Height = icon / sy, Opacity = 0, RenderTransformOrigin = new Point(.5, .5) };
+                var img = new Image { Source = ic.Image, Width = icon / sx, Height = icon / sy, Opacity = rev ? 1 : 0, RenderTransformOrigin = new Point(.5, .5) };
                 var tg = new TransformGroup(); tg.Children.Add(new ScaleTransform()); tg.Children.Add(new RotateTransform());
                 img.RenderTransform = tg;
+                if (rev) { Canvas.SetLeft(img, p2.X / sx); Canvas.SetTop(img, p2.Y / sy); }   // les copies recouvrent exactement les vraies icônes
                 var trail = new Line { Stroke = C.B(C.Cyan, 200), StrokeThickness = 2, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, Opacity = 0 };
                 cv.Children.Add(trail); cv.Children.Add(img);
+                int order = rev ? ordered.Count - 1 - k : k;          // au rangement : les plus loin partent en premier
                 flies.Add(new Fly { Img = img, Trail = trail, P0 = p0, P1 = p1, P2 = p2,
-                    Start = T0 + STAGGER * k / Math.Max(1, ordered.Count), Spin = (rnd.NextDouble() - .5) * 60 });
+                    Start = T0 + STAGGER * order / Math.Max(1, ordered.Count), Spin = (rnd.NextDouble() - .5) * 60 });
             }
 
             SourceInitialized += (s, e) =>
@@ -717,6 +780,7 @@ namespace NeonArsenal
         void OnFrame(object sender, EventArgs e)
         {
             double t = clock.Elapsed.TotalSeconds;
+            if (rev) { OnFrameReverse(t); return; }
             // onde de choc à l'ouverture
             double st = (t - .08) / .45;
             if (st > 0 && st < 1)
@@ -766,6 +830,47 @@ namespace NeonArsenal
                 if (f2 >= 1) Close();
             }
         }
+
+        // rangement : chaque icône est aspirée vers la caisse (accélère, rétrécit, disparaît dedans)
+        void OnFrameReverse(double t)
+        {
+            if (!started) { started = true; try { if (onStart != null) onStart(); } catch { } }   // les copies sont affichées : on cache les vraies
+            foreach (var f in flies)
+            {
+                double k = Math.Max(0, Math.Min(1, (t - f.Start) / FLIGHT));
+                if (k <= 0) continue;
+                double e1 = k * k * k, u = 1 - e1;
+                double x = u * u * f.P2.X + 2 * u * e1 * f.P1.X + e1 * e1 * f.P0.X;
+                double y = u * u * f.P2.Y + 2 * u * e1 * f.P1.Y + e1 * e1 * f.P0.Y;
+                Canvas.SetLeft(f.Img, x / sx); Canvas.SetTop(f.Img, y / sy);
+                f.Img.Opacity = k < .82 ? 1 : Math.Max(0, (1 - k) / .18);
+                var tg = (TransformGroup)f.Img.RenderTransform;
+                var sc = (ScaleTransform)tg.Children[0]; sc.ScaleX = sc.ScaleY = 1 - .75 * e1;
+                ((RotateTransform)tg.Children[1]).Angle = f.Spin * e1;
+                double cxp = (x + icon / 2) / sx, cyp = (y + icon / 2) / sy;
+                if (k > 0 && k < 1)
+                {
+                    f.Trail.X2 = cxp; f.Trail.Y2 = cyp;
+                    if (f.Trail.X1 == 0) { f.Trail.X1 = cxp; f.Trail.Y1 = cyp; }
+                    f.Trail.X1 += (cxp - f.Trail.X1) * .35; f.Trail.Y1 += (cyp - f.Trail.Y1) * .35;
+                    f.Trail.Opacity = .7 * k;
+                }
+                else f.Trail.Opacity = 0;
+            }
+            double end = T0 + STAGGER + FLIGHT;
+            // éclair dans la caisse quand les dernières icônes rentrent
+            double st = (t - end + .15) / .4;
+            if (st > 0 && st < 1)
+            {
+                double r = 160 - st * 150;
+                shock.Opacity = st < .2 ? st * 5 : 1 - st; shock.Width = r; shock.Height = r * .35;
+                var lp = flies.Count > 0 ? flies[0].P0 : new Point();
+                Canvas.SetLeft(shock, (lp.X + icon / 2) / sx - r / 2); Canvas.SetTop(shock, (lp.Y + icon / 2) / sy - r * .175 + 30);
+            }
+            else shock.Opacity = 0;
+            if (!landed && t >= end) { landed = true; try { onLanded(); } catch { } }
+            if (t >= end + .3) Close();
+        }
     }
 
     // ------------------------------------------------------------------ Calibrage (debug)
@@ -793,12 +898,346 @@ namespace NeonArsenal
         }
     }
 
+    // ------------------------------------------------------------------ Réglages partagés avec les fonds d'écran
+    static class Settings
+    {
+        public static int Volume = 40;            // 0..100
+        public static double Speed = 1;           // 0.3..2
+        public static bool Discreet, Paused;
+        static string File_ { get { return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NeonArsenal", "settings.txt"); } }
+        static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+
+        public static void Load()
+        {
+            try
+            {
+                if (!File.Exists(File_)) return;
+                foreach (var line in File.ReadAllLines(File_))
+                {
+                    var kv = line.Split('='); if (kv.Length != 2) continue;
+                    switch (kv[0])
+                    {
+                        case "volume": Volume = Math.Max(0, Math.Min(100, int.Parse(kv[1], Inv))); break;
+                        case "speed": Speed = Math.Max(.3, Math.Min(2, double.Parse(kv[1], Inv))); break;
+                        case "discreet": Discreet = kv[1] == "1"; break;
+                        case "paused": Paused = kv[1] == "1"; break;
+                    }
+                }
+            }
+            catch { }
+        }
+
+        public static void Save()
+        {
+            try
+            {
+                File.WriteAllLines(File_, new[] { "volume=" + Volume.ToString(Inv), "speed=" + Speed.ToString(Inv),
+                    "discreet=" + (Discreet ? "1" : "0"), "paused=" + (Paused ? "1" : "0") });
+            }
+            catch { }
+        }
+
+        public static string Json(string windows)
+        {
+            return "{\"windows\":[" + windows + "],\"volume\":" + Volume.ToString(Inv) + ",\"speed\":" + Speed.ToString(Inv) +
+                   ",\"discreet\":" + (Discreet ? "true" : "false") + ",\"paused\":" + (Paused ? "true" : "false") + Updater.JsonPart() + "}";
+        }
+    }
+
+    // ------------------------------------------------------------------ Fenêtre de réglages (style néon)
+    class SettingsWindow : Window
+    {
+        static SettingsWindow current;
+        public static void Open()
+        {
+            if (current != null) { current.Activate(); return; }
+            current = new SettingsWindow(); current.Closed += (s, e) => current = null; current.Show(); current.Activate();
+        }
+
+        SettingsWindow()
+        {
+            Title = "Neon Arsenal — Réglages"; Width = 420; Height = 360; ResizeMode = ResizeMode.NoResize;
+            WindowStartupLocation = WindowStartupLocation.CenterScreen; Topmost = true;
+            Background = new LinearGradientBrush(Color.FromRgb(0x0b, 0x02, 0x20), Color.FromRgb(0x1d, 0x06, 0x3d), 90);
+            FontFamily = new FontFamily("Bahnschrift, Segoe UI"); Foreground = Brushes.White;
+            var root = new StackPanel { Margin = new Thickness(26, 20, 26, 16) };
+            root.Children.Add(new TextBlock { Text = "RÉGLAGES", FontSize = 26, FontWeight = FontWeights.SemiBold, Foreground = new LinearGradientBrush(C.Violet, C.Cyan, 0) });
+            root.Children.Add(new TextBlock { Text = "Pour Neon Drive et Quatre Saisons", FontSize = 12, Foreground = C.B(Color.FromRgb(0xb8, 0xa8, 0xe0)), Margin = new Thickness(0, 0, 0, 14) });
+
+            root.Children.Add(Label("Volume des sons"));
+            var vol = new Slider { Minimum = 0, Maximum = 100, Value = Settings.Volume, Margin = new Thickness(0, 2, 0, 12) };
+            vol.ValueChanged += (s, e) => { Settings.Volume = (int)vol.Value; Settings.Save(); };
+            root.Children.Add(vol);
+
+            root.Children.Add(Label("Vitesse des animations"));
+            var spd = new Slider { Minimum = .3, Maximum = 2, Value = Settings.Speed, Margin = new Thickness(0, 2, 0, 12) };
+            spd.ValueChanged += (s, e) => { Settings.Speed = Math.Round(spd.Value, 2); Settings.Save(); };
+            root.Children.Add(spd);
+
+            var disc = new CheckBox { Content = "Mode discret : fond calme, sans interactions ni sons", IsChecked = Settings.Discreet, Foreground = Brushes.White, Margin = new Thickness(0, 4, 0, 8) };
+            disc.Click += (s, e) => { Settings.Discreet = disc.IsChecked == true; Settings.Save(); };
+            root.Children.Add(disc);
+            var pause = new CheckBox { Content = "Mettre le fond d'écran en pause", IsChecked = Settings.Paused, Foreground = Brushes.White, Margin = new Thickness(0, 0, 0, 8) };
+            pause.Click += (s, e) => { Settings.Paused = pause.IsChecked == true; Settings.Save(); };
+            root.Children.Add(pause);
+            root.Children.Add(new TextBlock { Text = "Le fond se met aussi en pause tout seul quand un jeu est en plein écran.", FontSize = 11, TextWrapping = TextWrapping.Wrap,
+                Foreground = C.B(Color.FromRgb(0xa9, 0x98, 0xd8)), Margin = new Thickness(0, 4, 0, 12) });
+            var ok = new Button { Content = "OK", Width = 110, Height = 32, HorizontalAlignment = HorizontalAlignment.Right, Foreground = Brushes.White,
+                Background = new LinearGradientBrush(C.Violet, Color.FromRgb(0x5a, 0x10, 0xc0), 90), BorderBrush = C.B(C.Cyan) };
+            ok.Click += (s, e) => Close();
+            root.Children.Add(ok);
+            Content = root;
+        }
+
+        static TextBlock Label(string s) { return new TextBlock { Text = s, FontSize = 14, Foreground = Brushes.White }; }
+    }
+
+    // ------------------------------------------------------------------ Petit serveur local pour les fonds d'écran
+    // http://127.0.0.1:47321/state → fenêtres ouvertes (pour que les personnages s'écartent) + réglages
+    // Pendant le jeu 3D seulement : le son « Bip par défaut » de Windows est coupé (le bureau bipe quand on tape
+    // ZQSD dessus), puis remis exactement comme avant à la sortie du jeu. Sauvegarde sur disque pour le remettre
+    // même si la caisse a été fermée brutalement.
+    static class BeepMute
+    {
+        const string Key = @"AppEvents\Schemes\Apps\.Default\.Default\.Current";
+        static readonly string Backup = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NeonArsenal", "bip-sauvegarde.txt");
+        static bool muted;
+        public static void Mute()
+        {
+            if (muted) return;
+            try
+            {
+                using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Key))
+                {
+                    if (!File.Exists(Backup))
+                    {
+                        var kind = k.GetValue("") == null ? Microsoft.Win32.RegistryValueKind.String : k.GetValueKind("");
+                        File.WriteAllText(Backup, (kind == Microsoft.Win32.RegistryValueKind.ExpandString ? "E|" : "S|") + ((k.GetValue("", "", Microsoft.Win32.RegistryValueOptions.DoNotExpandEnvironmentNames) as string) ?? ""));
+                    }
+                    k.SetValue("", "", Microsoft.Win32.RegistryValueKind.String);
+                }
+                muted = true;
+            }
+            catch (Exception ex) { BoxWindow.Log("bip: " + ex.Message); }
+        }
+        public static void Restore()
+        {
+            try
+            {
+                if (!File.Exists(Backup)) { muted = false; return; }
+                string v = File.ReadAllText(Backup);
+                var kind = v.StartsWith("E|") ? Microsoft.Win32.RegistryValueKind.ExpandString : Microsoft.Win32.RegistryValueKind.String;
+                if (v.Length > 1 && v[1] == '|') v = v.Substring(2);
+                using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Key)) k.SetValue("", v, kind);
+                File.Delete(Backup); muted = false;
+            }
+            catch (Exception ex) { BoxWindow.Log("bip: " + ex.Message); }
+        }
+    }
+
+    static class StateServer
+    {
+        public const int Port = 47321;
+        static long GameUntil;
+        public static bool GameActive { get { return DateTime.UtcNow.Ticks < System.Threading.Interlocked.Read(ref GameUntil); } }
+        delegate bool EnumProc(IntPtr h, IntPtr l);
+        [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr h);
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+        [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
+        [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT r, int size);
+        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int v, int size);
+        [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+
+        public static void Start()
+        {
+            var th = new Thread(Loop) { IsBackground = true };
+            th.Start();
+            new Thread(DeskLoop) { IsBackground = true }.Start();
+        }
+
+        static void Loop()
+        {
+            System.Net.Sockets.TcpListener l;
+            try { l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, Port); l.Start(); }
+            catch (Exception ex) { BoxWindow.Log("serveur: " + ex.Message); return; }
+            while (true)
+            {
+                try
+                {
+                    using (var cl = l.AcceptTcpClient())
+                    {
+                        cl.ReceiveTimeout = 1000;
+                        var ns = cl.GetStream();
+                        var buf = new byte[2048]; int n = ns.Read(buf, 0, buf.Length);
+                        string req = System.Text.Encoding.ASCII.GetString(buf, 0, Math.Max(0, n));
+                        string head = "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Private-Network: true\r\nAccess-Control-Allow-Methods: GET, OPTIONS\r\nAccess-Control-Allow-Headers: *\r\nCache-Control: no-store\r\nConnection: close\r\n";
+                        string resp;
+                        if (req.StartsWith("OPTIONS")) resp = "HTTP/1.1 204 No Content\r\n" + head + "Content-Length: 0\r\n\r\n";
+                        else if (req.StartsWith("GET /update"))
+                        {   // la fenêtre de mise à jour du fond d'écran : « Installer » ou « Plus tard »
+                            string r2 = req.Contains("go=1") ? Updater.Install() : req.Contains("later=1") ? Updater.Later() : "{}";
+                            resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" + head + "Content-Length: " + System.Text.Encoding.UTF8.GetByteCount(r2) + "\r\n\r\n" + r2;
+                        }
+                        else if (req.StartsWith("GET /game"))
+                        {   // le jeu 3D du fond d'écran est lancé (signal toutes les secondes) : la caisse se cache
+                            System.Threading.Interlocked.Exchange(ref GameUntil, req.Contains("on=1") ? DateTime.UtcNow.AddSeconds(4).Ticks : 0);
+                            resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" + head + "Content-Length: 2\r\n\r\n{}";
+                        }
+                        else
+                        {
+                            string json = req.Contains("keys=1") ? "{\"keys\":\"" + Keys() + "\"}" : Settings.Json(Windows());   // touches : réponse immédiate
+                            var body = System.Text.Encoding.UTF8.GetBytes(json);
+                            resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" + head + "Content-Length: " + body.Length + "\r\n\r\n";
+                            var hb = System.Text.Encoding.ASCII.GetBytes(resp);
+                            ns.Write(hb, 0, hb.Length); ns.Write(body, 0, body.Length); continue;
+                        }
+                        var rb = System.Text.Encoding.ASCII.GetBytes(resp); ns.Write(rb, 0, rb.Length);
+                    }
+                }
+                catch { }
+            }
+        }
+
+        // touches enfoncées, seulement quand le bureau est au premier plan (pour ne gêner aucune autre appli)
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+        // le bureau (ou Lively) est-il au premier plan ? vérifié 6 fois par seconde, en arrière-plan
+        public static volatile bool DeskFg;
+        static bool CheckDesk()
+        {
+            var fg = Native.GetForegroundWindow();
+            string cls = Native.ClassOf(fg);
+            bool desk = cls == "Progman" || cls == "WorkerW" || cls == "SHELLDLL_DefView" || cls == "SysListView32";
+            if (!desk) { int pid; GetWindowThreadProcessId(fg, out pid); try { desk = Process.GetProcessById(pid).ProcessName.StartsWith("Lively"); } catch { } }
+            return desk;
+        }
+        static void DeskLoop()
+        {
+            while (true)
+            {
+                try { DeskFg = CheckDesk(); } catch { }
+                Thread.Sleep(150);
+            }
+        }
+        static string Keys()
+        {
+            if (!DeskFg) return "";
+            var sb = new System.Text.StringBuilder();
+            Func<int, bool> down = vk => (GetAsyncKeyState(vk) & 0x8000) != 0;   // état physique du clavier : une touche ne peut pas rester bloquée
+            if (down(0x25) || down(0x51) || down(0x41)) sb.Append('L');          // ← ou Q
+            if (down(0x27) || down(0x44)) sb.Append('R');          // → ou D
+            if (down(0x26) || down(0x5A) || down(0x57)) sb.Append('U');          // ↑ ou Z
+            if (down(0x28) || down(0x53)) sb.Append('D');          // ↓ ou S
+            if (down(0x20)) sb.Append('B');                        // Espace = monter
+            if (down(0x10)) sb.Append('T');                        // Maj = turbo
+            if (down(0x43)) sb.Append('C');                        // C = changer de vue
+            if (down(0x45) || down(0x46)) sb.Append('E');          // E ou F = interagir (monter, entrer, parler…)
+            if (down(0x4D)) sb.Append('M');                        // M = carte
+            if (down(0x52)) sb.Append('O');                        // R = radio
+            if (down(0x48)) sb.Append('H');                        // H = klaxon
+            if (down(0x47)) sb.Append('G');                        // G = regarder derrière
+            if (down(0x50)) sb.Append('P');                        // P = téléphone
+            if (down(0x11)) sb.Append('K');                        // Ctrl = tirer
+            for (int d = 0; d < 7; d++) if (down(0x31 + d)) sb.Append((char)('1' + d));   // 1 à 7 = choix de l'arme (7 = grenades)
+            if (down(0x1B)) sb.Append('Q');                        // Échap = menu pause
+            if (down(0x58)) sb.Append('X');                        // X = sortir
+            return sb.ToString();
+        }
+
+        // fenêtres visibles (coordonnées relatives au coin haut-gauche de l'écran virtuel, comme le fond d'écran)
+        static string Windows()
+        {
+            var sb = new System.Text.StringBuilder();
+            int vx = GetSystemMetrics(76), vy = GetSystemMetrics(77), me = Process.GetCurrentProcess().Id;
+            EnumWindows((h, p) =>
+            {
+                if (!IsWindowVisible(h) || IsIconic(h) || GetWindowTextLength(h) == 0) return true;
+                if ((GetWindowLong(h, -20) & 0x80) != 0) return true;                       // fenêtres outils
+                int cloaked; if (DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
+                string cls = Native.ClassOf(h);
+                if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd") return true;
+                int pid; GetWindowThreadProcessId(h, out pid); if (pid == me) return true;
+                RECT r; if (DwmGetWindowAttribute(h, 9, out r, 16) != 0) return true;
+                if (r.R - r.L < 80 || r.B - r.T < 60) return true;
+                if (sb.Length > 0) sb.Append(',');
+                sb.Append('[').Append(r.L - vx).Append(',').Append(r.T - vy).Append(',').Append(r.R - r.L).Append(',').Append(r.B - r.T).Append(']');
+                return sb.Length < 6000;
+            }, IntPtr.Zero);
+            return sb.ToString();
+        }
+    }
+
+    // ------------------------------------------------------------------ Mises à jour
+    // Toutes les 6 heures, la caisse regarde la dernière version publiée sur GitHub. Si elle est plus récente,
+    // le fond d'écran affiche une fenêtre : « Installer » télécharge le nouvel installateur et le lance en mode
+    // mise à jour (il ferme et efface l'ancienne version, puis met la nouvelle).
+    public static class Updater
+    {
+        public const string Version = "2.0.0";
+        const string Repo = "Nathou123058/neon-drive";
+        static volatile string latest, exeUrl, notes = "", state = "";
+        static string dismissed;
+        public static void Start() { var t = new Thread(Loop) { IsBackground = true }; t.Start(); }
+        static void Loop()
+        {
+            Thread.Sleep(15000);
+            while (true) { try { Check(); } catch (Exception ex) { BoxWindow.Log("maj: " + ex.Message); } Thread.Sleep(6 * 3600 * 1000); }
+        }
+        static void Check()
+        {
+            System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls12;
+            using (var wc = new System.Net.WebClient())
+            {
+                wc.Headers["User-Agent"] = "NeonDrive-Updater"; wc.Encoding = System.Text.Encoding.UTF8;
+                string json = wc.DownloadString("https://api.github.com/repos/" + Repo + "/releases/latest");
+                var tag = System.Text.RegularExpressions.Regex.Match(json, "\"tag_name\"\\s*:\\s*\"v?([0-9.]+)\"");
+                var url = System.Text.RegularExpressions.Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"(https://github\\.com/" + Repo.Replace("/", "\\/") + "/releases/download/[^\"]+/NeonDrive-Setup\\.exe)\"");
+                var body = System.Text.RegularExpressions.Regex.Match(json, "\"body\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.){0,400})");
+                if (!tag.Success || !url.Success) return;
+                if (Newer(tag.Groups[1].Value, Version)) { latest = tag.Groups[1].Value; exeUrl = url.Groups[1].Value; notes = body.Success ? body.Groups[1].Value : ""; }
+            }
+        }
+        static bool Newer(string a, string b) { Version va, vb; return System.Version.TryParse(a, out va) && System.Version.TryParse(b, out vb) && va > vb; }
+        public static string JsonPart()
+        {
+            string s = ",\"version\":\"" + Version + "\"";
+            if (latest != null && latest != dismissed) s += ",\"update\":\"" + latest + "\",\"notes\":\"" + notes.Replace("\\n", " ").Replace("\\r", "") + "\",\"updState\":\"" + state + "\"";
+            return s;
+        }
+        public static string Later() { dismissed = latest; return "{\"ok\":1}"; }
+        public static string Install()
+        {
+            if (latest == null || exeUrl == null) return "{\"ok\":0}";
+            if (state == "download") return "{\"ok\":1}";
+            state = "download";
+            new Thread(() =>
+            {
+                try
+                {
+                    System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls12;
+                    string dest = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "NeonDrive-Setup-" + latest + ".exe");
+                    using (var wc = new System.Net.WebClient()) { wc.Headers["User-Agent"] = "NeonDrive-Updater"; wc.DownloadFile(exeUrl, dest); }
+                    var head = new byte[2]; using (var f = File.OpenRead(dest)) f.Read(head, 0, 2);
+                    if (new FileInfo(dest).Length < 100000 || head[0] != (byte)'M' || head[1] != (byte)'Z') { state = "error"; return; }
+                    state = "install";
+                    Process.Start(new ProcessStartInfo(dest, "/update") { UseShellExecute = true });
+                }
+                catch (Exception ex) { state = "error"; BoxWindow.Log("maj: " + ex.Message); }
+            }) { IsBackground = true }.Start();
+            return "{\"ok\":1}";
+        }
+    }
+
     // ------------------------------------------------------------------ Démarrage
     public static class Program
     {
         [STAThread]
         public static void Main(string[] args)
         {
+            if (args.Contains("--server-test")) { Settings.Load(); StateServer.Start(); Thread.Sleep(40000); return; }   // test du serveur seul
             bool created;
             using (var mutex = new Mutex(true, "NeonArsenal_SingleInstance", out created))
             {
@@ -814,6 +1253,12 @@ namespace NeonArsenal
                     BoxWindow.Log("BENCH " + l.Count + " icônes en " + t.ElapsedMilliseconds + " ms");
                     return;
                 }
+                app.SessionEnding += (s, e) => { BoxWindow.Quitting = true; BeepMute.Restore(); };   // ne jamais bloquer l'arrêt de Windows
+                app.Exit += (s, e) => BeepMute.Restore();
+                Settings.Load();
+                StateServer.Start();
+                Updater.Start();
+                BeepMute.Restore();          // si la caisse avait été fermée pendant une partie
                 new BoxWindow(args.Contains("--no-hide")).Show();
                 app.Run();
             }

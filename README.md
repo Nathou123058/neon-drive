@@ -21,6 +21,17 @@ Pensé pour **deux écrans** (une seule scène de 3840×1080 étalée sur les de
 
 Réglages dans Lively › Neon Drive › *Personnaliser* : vitesse, couleur, texte sous l'horloge, ville à gauche ou à droite, combats, voitures, images/s…
 
+## Le jeu (v2.0)
+
+Clique sur **▶ JOUER** sous l'horloge : un jeu en monde ouvert démarre dans le fond d'écran, inspiré du genre sans rien copier.
+- Une île de 1,6 km avec une ville vivante : circulation, passants, bagarres, accidents, braquages, gangs.
+- Véhicules à conduire ou à voler : voitures, motos, bateaux, hélicoptères, char et avion de chasse de la base militaire.
+- Armes et équipement, police de 1 à 6 étoiles, prison avec évasions.
+- Maisons à acheter ou à cambrioler, histoire en 8 chapitres, quêtes, économie, téléphone, sauvegarde automatique.
+- Échap ouvre le menu (volume, commandes, réinitialiser) et X quitte le jeu.
+
+**Mises à jour automatiques :** quand une nouvelle version sort, une fenêtre propose de l'installer. Elle remplace l'ancienne toute seule.
+
 ## Neon Arsenal (la caisse)
 
 <img src="docs/arsenal.jpg" width="200" align="right" alt="La caisse Arsenal">

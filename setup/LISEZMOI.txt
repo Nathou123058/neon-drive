@@ -1,5 +1,5 @@
-NEON DRIVE — fond d'écran animé cyberpunk + caisse Arsenal
-=============================================================
+NEON DRIVE — fonds d'écran animés + caisse Arsenal
+==================================================
 
 1. Lance NeonDrive-Setup.exe
    (Si Windows affiche « Windows a protégé votre ordinateur » : clique sur
@@ -7,19 +7,28 @@ NEON DRIVE — fond d'écran animé cyberpunk + caisse Arsenal
    pour un programme fait maison qui n'est pas signé.)
 
 2. Coche ce que tu veux et clique sur INSTALLER :
-   - Fond d'écran animé : ville néon, combats de sabres sur les toits,
-     horloge. Installe Lively Wallpaper (gratuit) si tu ne l'as pas.
-     Astuce : clique-glisse un combattant pour l'attraper et le lâcher
-     au premier plan !
+
+   - Fond d'écran animé (installe Lively Wallpaper, gratuit, si besoin).
+     Choisis lequel appliquer :
+
+     * Quatre Saisons : un paysage doux qui change tout seul selon la date.
+         Hiver     : bonshommes de neige, chalet, neige (clic = boule de neige)
+         Printemps : lapins, cerisiers, papillons (clic = une fleur pousse)
+         Été       : plage, ballon, voilier (clic = bulles)
+         Automne   : citrouilles, feuilles (clic = bourrasque de feuilles)
+       Les bonshommes de neige, lapins, ballon et citrouilles s'attrapent
+       à la souris et se lancent !
+
+     * Neon Drive : ville cyberpunk, combats de sabres sur les toits.
+
+     Les deux sont ajoutés dans Lively : tu peux changer quand tu veux.
+
    - Caisse Arsenal : range les icônes du bureau.
      Double-clic sur la caisse = les icônes sortent (animation).
      Elles se rangent toutes seules au bout de 5 minutes.
      Glisse une appli ou un fichier SUR la caisse pour l'ajouter au bureau.
-     Clic-glisser la caisse pour la déplacer.
-     Clic droit sur la caisse = menu (ranger / quitter).
 
 3. Pour tout enlever : relance NeonDrive-Setup.exe > « Tout désinstaller ».
 
-Réglages du fond d'écran (vitesse, couleur, texte, ville à gauche ou à
-droite, combats, voitures...) : ouvre Lively Wallpaper > Neon Drive >
-Personnaliser.
+Réglages (saison forcée, petit message sous l'horloge, vitesse…) :
+ouvre Lively Wallpaper > clique sur le fond > Personnaliser.

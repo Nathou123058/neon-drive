@@ -1,4 +1,12 @@
 {
+  "event": { "type": "dropdown", "value": 0, "text": "Fêtes", "items": ["Automatique (selon la date)", "Aucune", "Noël", "Nouvel An", "Halloween", "Saint-Valentin", "Pâques", "14 Juillet"] },
+  "weather": { "type": "dropdown", "value": 0, "text": "Météo", "items": ["Automatique (change de temps en temps)", "Ciel clair", "Pluie", "Brouillard", "Orage"] },
+  "sabers": { "type": "dropdown", "value": 0, "text": "Couleurs des sabres", "items": ["Néon", "Feu", "Toxique", "Glace", "Arc-en-ciel"] },
+  "outfit": { "type": "dropdown", "value": 0, "text": "Tenue des combattants", "items": ["Ombre", "Chrome", "Néon (liserés)", "Blanc"] },
+  "accessory": { "type": "dropdown", "value": 0, "text": "Accessoire", "items": ["Aucun", "Bandeau ninja", "Casquette", "Visière néon", "Chapeau de cowboy", "Couronne"] },
+  "sounds": { "type": "checkbox", "value": true, "text": "Sons" },
+  "volume": { "type": "slider", "value": 40, "text": "Volume des sons", "min": 0, "max": 100, "step": 1 },
+  "discreet": { "type": "checkbox", "value": false, "text": "Mode discret (calme, sans interactions)" },
   "speed": { "type": "slider", "value": 1, "text": "Vitesse", "min": 0.2, "max": 3, "step": 0.1 },
   "sunPos": { "type": "slider", "value": 75, "text": "Position du soleil (%)", "min": 10, "max": 90, "step": 1 },
   "accent": { "type": "color", "value": "#b026ff", "text": "Couleur principale" },

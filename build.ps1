@@ -1,4 +1,4 @@
-# Compile Neon Arsenal + l'installateur, puis crée dist\NeonDrive.zip
+﻿# Compile Neon Arsenal + l'installateur, puis crée dist\NeonDrive.zip
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 $dist = Join-Path $root "dist"
@@ -23,7 +23,11 @@ $common = @("/nologo", "/nostdlib", "/noconfig", "/target:winexe", "/optimize+")
 if ($LASTEXITCODE) { throw "Echec de la compilation de NeonArsenal" }
 
 $res = @("/resource:$dist\NeonArsenal.exe,NeonArsenal.exe")
-foreach ($f in "index.html", "LivelyInfo.json", "LivelyProperties.json", "thumbnail.jpg") { $res += "/resource:$root\wallpaper\$f,wall.$f" }
+foreach ($f in "index.html", "LivelyInfo.json", "LivelyProperties.json", "thumbnail.jpg") {
+    $res += "/resource:$root\wallpaper\$f,wall.$f"
+    $res += "/resource:$root\saisons\$f,saisons.$f"
+}
+foreach ($f in Get-ChildItem "$root\wallpaper\game-*.js") { $res += "/resource:$($f.FullName),wall.$($f.Name)" }   # le jeu 3D
 & $csc @common /platform:anycpu "/out:$dist\NeonDrive-Setup.exe" $res "$root\setup\NeonDriveSetup.cs"
 if ($LASTEXITCODE) { throw "Echec de la compilation de l'installateur" }
 
