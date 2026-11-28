@@ -66,6 +66,7 @@ function enterVehicle(v, silent) {
   if (!silent) { sfx("click"); toast(v.T.name + (v.fly && G.world === "sim" ? " · peut voler (ESPACE)" : "")); }
 }
 function exitVehicle() {
+  if (G.on && !G.fading) setTimeout(() => { try { saveGame(); } catch (e) { } }, 0);
   const v = PL.veh, sp = Math.hypot(v.vx, v.vz), lx = Math.cos(v.yaw), lz = Math.sin(v.yaw), off = v.T.w / 2 + .75;
   Object.assign(PL, { mode: "foot", veh: null, x: v.x - lx * off, z: v.z - lz * off, y: v.y + (v.onGround ? 0 : .5), yaw: v.yaw, vx: v.vx * .6, vz: v.vz * .6, vy: v.vy, para: false, swim: false });
   G.carView = G.view; G.view = 0; CAMS.pos = null; engineSound(false, 0); v.brake = false; if (v.T.heli && !GS.items.heli) v.rented = false;
@@ -140,7 +141,7 @@ function arrive(to) {
   else { o.z = -2; o.x = clamp(o.x, -400, 400); yaw = clamp(Math.atan2(Math.sin(o.yaw), Math.cos(o.yaw)), -.5, .5); }
   o.yaw = yaw; o.vx = Math.sin(yaw) * sp; o.vz = -Math.cos(yaw) * sp; if (o.vy < 0) o.vy = 2;
   if (PL.mode === "car") { PL.veh.world = to; PL.yaw = yaw; }
-  bigMsg(to === "real" ? "MONDE RÉEL" : "SIMULATION");
+  bigMsg(to === "real" ? "MONDE RÉEL" : "SIMULATION"); saveGame();
   if (to === "real") reward("Tu es sorti de la simulation !", 100, "escape");
   for (const f of FIGH) { f.rag = null; f.gone = 0; }
 }
@@ -245,7 +246,7 @@ function update(dt) {
   const hr = Math.floor(GS.tod); if (G.lastHour !== hr) { if (G.lastHour != null) stocksHour(); G.lastHour = hr; }
   GS.energy = Math.max(0, GS.energy - dt); GS.stats.play += dt;
   G.shake = Math.max(0, G.shake - dt * 2.5);
-  if ((G.saveT = (G.saveT || 0) + dt) > 60) { G.saveT = 0; saveGame(); }
+  if ((G.saveT = (G.saveT || 0) + dt) > 20) { G.saveT = 0; saveGame(); }
   radioTick(); sirenTick();
 }
 // filet de sécurité : une valeur invalide (NaN) ne doit jamais casser la partie
@@ -559,6 +560,9 @@ function worldInit() {
   if (WORLD.baseHeli) { const h = newVeh("heli", WORLD.baseHeli[0], WORLD.baseHeli[1], WORLD.baseHeli[2], { paint: [.28, .32, .2], mil: true }); }
   if (WORLD.helipad) newVeh("heli", WORLD.helipad[0], WORLD.helipad[1], WORLD.helipad[2], { paint: [.9, .9, .92] });
   homesInit(); beatInit(); gangsInit(); simInit(); for (const [x, z, yaw] of WORLD.richCars) newVeh(pickR(["super", "luxe", "sport", "luxe"]), x, z, yaw);
+  if (!G.saveHooks) { G.saveHooks = 1; const sv = () => { try { saveGame(); } catch (e) { } };
+    window.addEventListener("beforeunload", sv); window.addEventListener("pagehide", sv);
+    document.addEventListener("visibilitychange", () => { if (document.hidden) sv(); }); }
   worldReady = true;
 }
 function enterCockpit(k) {
