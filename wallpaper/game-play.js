@@ -46,8 +46,13 @@ function placeNear(v, p, dmin, dmax, mode) {
   return false;
 }
 function busted() {
+  GS.bustT = 0;
+  if (typeof arrestStart === "function" && G.world === "real" && !G.arrest && !GS.jail) { arrestStart(GS.wanted >= 2 ? "jail" : "fine"); return; }   // animation d'arrestation
+  doBust(GS.wanted);
+}
+function doBust(wanted) {
   if (typeof questFail === "function") questFail("tu as été arrêté");
-  if (GS.wanted >= 3 && typeof jail === "function" && !GS.jail) { jail(GS.wanted); return; }      // 3 étoiles et plus : la prison
+  if ((wanted == null ? GS.wanted : wanted) >= 2 && typeof jail === "function" && !GS.jail) { jail(wanted == null ? GS.wanted : wanted); return; }   // 2 étoiles et plus : la prison
   GS.bustT = 0; const fine = Math.max(50, Math.min(2000, Math.round(GS.money * .1))); money(-fine); GS.stats.arrests++; setWanted(0); endMission(null);
   fadeTo("ARRÊTÉ !", () => {
     if (INT) { INT = null; MENU = null; G.world = "real"; } ROB = null; clearInsideUnits();

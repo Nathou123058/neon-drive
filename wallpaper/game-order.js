@@ -451,6 +451,7 @@ const poleDown = (k, l, sx, sz) => { const o = WORLD.poleProps && WORLD.poleProp
 
 /* ---------- la boucle ---------- */
 function orderUpdate(dt) {
+  if (G.arrest) { arrestUpdate(dt); return; }
   jailUpdate(dt); raidCheck(dt); gasUpdate(dt);
   if (G.world !== "real") return;
   paraTroops(dt); heliDrops(dt); divers(dt); flameJeeps(dt); armyGunners(dt); gunships(dt); quadCops(dt);
@@ -473,4 +474,39 @@ function bossRammed(u, v) {
   v.vx *= -.25; v.vz *= -.25; v.dmg = Math.min(1, v.dmg + .2); if (v.dmg >= 1) v.burn = 20;
   if (v === PL.veh) { sfx("bump"); noise(.3, .8, "lowpass", 600, 80); G.shake = 1.3; toast("Le boss encaisse le choc ! Il faut le descendre à l'arme lourde ou aux explosifs.", "#ff5a6a"); }
   if (u.hp <= 0) unitDown(u, v === PL.veh);
+}
+
+/* =====================================================================
+   L'ARRESTATION : au lieu de mourir sous les balles, on se rend.
+   Mains en l'air, un policier vient par-derrière te passer les menottes,
+   puis direction la prison (2 étoiles ou plus) ou le commissariat.
+   ===================================================================== */
+function arrestStart(dest) {
+  if (G.arrest || G.fading || G.world !== "real") return;
+  if (PL.mode === "car") leaveVehicleQuiet();
+  PL.down = 0; PL.para = false; PL.vx = PL.vz = PL.vy = 0; PL.dance = false; W8.fire = false; W8.aimT = 0; MENU = null;
+  if (GS.hp < 15) GS.hp = 15;
+  const near = UNITS.filter(u => (u.world || "real") === "real" && u.mode !== "down" && (u.kind === "cop" || u.kind === "swat" || u.kind === "soldier" || u.kind === "guard"))
+    .sort((a, b) => Math.hypot(a.x - PL.x, a.z - PL.z) - Math.hypot(b.x - PL.x, b.z - PL.z))[0];
+  G.arrest = { t: 0, dest: dest || (GS.wanted >= 2 ? "jail" : "fine"), by: near, wanted: GS.wanted, cuffed: false };
+  for (const v of VEHS) if (v.ai && v.ai.mode === "chase" && v.world === "real") { v.siren = true; if (v.ai) v.ai.wreck = Math.max(v.ai.wreck || 0, 3); }
+  sfx("arrest"); bigMsg("LES MAINS EN L'AIR !"); toast("Tu es en état d'arrestation…", "#ff5a6a");
+}
+function arrestUpdate(dt) {
+  const A = G.arrest; if (!A) return;
+  A.t += dt; PL.vx = PL.vz = PL.vy = 0; PL.y = Math.max(0, PL.y);
+  if (A.by && UNITS.includes(A.by) && A.by.mode !== "down") {                  // le policier se place derrière toi
+    const bx = PL.x - Math.sin(PL.yaw) * 1.05, bz = PL.z + Math.cos(PL.yaw) * 1.05;
+    A.by.x += (bx - A.by.x) * Math.min(1, dt * 7); A.by.z += (bz - A.by.z) * Math.min(1, dt * 7);
+    A.by.yaw = yawTo(PL.x - A.by.x, PL.z - A.by.z); A.by.aimT = .5; A.by.amp = 0; A.by.frozen = true;
+  }
+  if (A.t > 1.05 && !A.cuffed) { A.cuffed = true; sfx("cuff"); tone("square", 600, 400, .2, .15); }   // menottes
+  if (A.t >= 2.4) { const d = A.dest, w = A.wanted; G.arrest = null; if (A.by) A.by.frozen = false;
+    if (d === "jail" && typeof jail === "function") jail(w); else doBust(w); }
+}
+// pose du joueur pendant l'arrestation (mains en l'air puis à genoux, menotté)
+function drawArrest() {
+  const A = G.arrest, lk = GS.look;
+  if (A.t < 1.1) drawHuman(PL.x, PL.y, PL.z, PL.yaw, lk, 0, 0, "hands", 0, 0, 0);
+  else drawHuman(PL.x, PL.y, PL.z, PL.yaw, lk, 0, 0, "sit", 0, 0, 0);
 }

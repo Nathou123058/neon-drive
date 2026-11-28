@@ -113,6 +113,7 @@ function unitsUpdate(dt) {
     if (u.para) { paraStep(u, dt, p); continue; }
     if (u.rope) { u.y -= 6 * dt; if (u.y <= 0) { u.y = 0; u.rope = false; } continue; }
     const TG = u.mode === "chase" && u.target ? u.target : null, P0 = TG ? [TG.x, 0, TG.z] : p;
+    if (u.frozen) continue;
     const S = UNIT_STATS[u.kind], dx = P0[0] - u.x, dz = P0[2] - u.z, d = Math.hypot(dx, dz), uy = u.y || 0, ins = u.world === "inside";
     if (TG && u.arrest && d < 1.6 && arrestNPC(u, TG)) continue;
     u.aimT = Math.max(0, u.aimT - dt);

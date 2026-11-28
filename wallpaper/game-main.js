@@ -184,7 +184,7 @@ function buildScene(cam) {
     if (dx * F[0] + dz * F[2] < -8 && d2 > 100) continue;
     drawVehicle(v, d2 > 240 * 240 ? 2 : d2 > 75 * 75 ? 1 : 0);
   }
-  if (PL.mode === "foot") drawPlayerFoot();
+  if (G.arrest) { drawArrest(); } else if (PL.mode === "foot") drawPlayerFoot();
   const p = playerPos();
   WORLD.chips.forEach((c, i) => { if (c.w !== G.world || GS.chips.indexOf(i) >= 0 || Math.abs(c.x - p[0]) > 300 || Math.abs(c.z - p[2]) > 300) return;
     const Fc = mkF(c.x, c.y + Math.sin(G.t * 2 + i) * .25, c.z, G.t * 2.5 + i, .785, 0); pL(Fc, 0, 0, 0, .8, .8, .8, 0, .95, 1, 1.8); pL(Fc, 0, 0, 0, .5, .5, .5, 1, 1, 1, 2); });
@@ -213,6 +213,7 @@ function update(dt) {
   G.prompt = ""; G.missionText = "";
   if (kp("Q")) { if (MENU) closeMenu(); else pauseMenu(); }                 // Échap : menu pause
   if (MENU && MENU.pause) { pauseInput(); return; }
+  if (G.arrest) { arrestUpdate(dt); sanitize(); radioTick(); sirenTick(); return; }   // arrestation en cours : monde figé, animation
   if (kp("C")) { if (PL.mode === "car") G.view = (G.view + 1) % 3 || (PL.veh.T.noCock ? 1 : 0); else G.view = 1 - G.view; CAMS.pos = null; sfx("click"); }
   if (kp("M")) { G.map = !G.map; sfx("click"); }
   if (kp("O")) { RADIO.st = (RADIO.st + 1) % 4; toast("Radio : " + RADIO.names[RADIO.st]); }

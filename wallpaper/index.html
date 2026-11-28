@@ -1218,6 +1218,9 @@ function sfx(n) {
     case "chime": tone("sine", 1046, 1046, .5, .3); tone("sine", 1318, 1318, .5, .25, .08); break;
     case "jingle": [1318, 1318, 1318].forEach((f, i) => tone("triangle", f, f, .18, .3, i * .2)); break;
     case "win": [523, 659, 784, 1046].forEach((f, i) => tone("triangle", f, f, .25, .35, i * .12)); break;
+    case "arrest": tone("sawtooth", 700, 1150, .45, .3); tone("sawtooth", 1150, 700, .45, .28, .45); noise(.25, .35, "bandpass", 1600, 800); break;
+    case "cuff": for (let i = 0; i < 3; i++) noise(.05, .5, "highpass", 4200, 6500, i * .07); tone("square", 2300, 1700, .05, .25, .22); break;
+    case "siren": for (let i = 0; i < 3; i++) { tone("sawtooth", 740, 980, .35, .22, i * .7); tone("sawtooth", 980, 740, .35, .22, i * .7 + .35); } break;
   }
 }
 function engineSound(on, speed) {
