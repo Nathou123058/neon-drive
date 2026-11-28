@@ -1071,17 +1071,39 @@ namespace NeonArsenal
                 {
                     using (var cl = l.AcceptTcpClient())
                     {
-                        cl.ReceiveTimeout = 1000;
+                        cl.ReceiveTimeout = 1500;
                         var ns = cl.GetStream();
-                        var buf = new byte[2048]; int n = ns.Read(buf, 0, buf.Length);
-                        string req = System.Text.Encoding.ASCII.GetString(buf, 0, Math.Max(0, n));
-                        string head = "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Private-Network: true\r\nAccess-Control-Allow-Methods: GET, OPTIONS\r\nAccess-Control-Allow-Headers: *\r\nCache-Control: no-store\r\nConnection: close\r\n";
+                        var ms = new MemoryStream(); var buf = new byte[4096]; int hdrEnd = -1, contentLen = 0;
+                        while (true)
+                        {
+                            int n = ns.Read(buf, 0, buf.Length); if (n <= 0) break; ms.Write(buf, 0, n);
+                            var cur = ms.GetBuffer(); int curLen = (int)ms.Length;
+                            if (hdrEnd < 0) { for (int i = 3; i < curLen; i++) if (cur[i] == 10 && cur[i - 1] == 13 && cur[i - 2] == 10 && cur[i - 3] == 13) { hdrEnd = i + 1; break; }
+                                if (hdrEnd >= 0) { string h0 = System.Text.Encoding.ASCII.GetString(cur, 0, hdrEnd); var cm = System.Text.RegularExpressions.Regex.Match(h0, "Content-Length:\\s*(\\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase); contentLen = cm.Success ? int.Parse(cm.Groups[1].Value) : 0; } }
+                            if (hdrEnd >= 0 && ms.Length >= hdrEnd + contentLen) break;
+                            if (ms.Length > 2000000) break;
+                        }
+                        var all = ms.ToArray();
+                        string req = System.Text.Encoding.UTF8.GetString(all);
+                        string reqBody = ""; int be = req.IndexOf("\r\n\r\n"); if (be >= 0) reqBody = req.Substring(be + 4);
+                        string head = "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Private-Network: true\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: *\r\nCache-Control: no-store\r\nConnection: close\r\n";
                         string resp;
                         if (req.StartsWith("OPTIONS")) resp = "HTTP/1.1 204 No Content\r\n" + head + "Content-Length: 0\r\n\r\n";
                         else if (req.StartsWith("GET /update"))
                         {   // la fenêtre de mise à jour du fond d'écran : « Installer » ou « Plus tard »
                             string r2 = req.Contains("go=1") ? Updater.Install() : req.Contains("later=1") ? Updater.Later() : "{}";
                             resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" + head + "Content-Length: " + System.Text.Encoding.UTF8.GetByteCount(r2) + "\r\n\r\n" + r2;
+                        }
+                        else if (req.StartsWith("GET /save"))
+                        {   // le fond d'écran récupère la sauvegarde durable (survit aux redémarrages et mises à jour)
+                            string data = SaveStore.Read(); var sb = System.Text.Encoding.UTF8.GetBytes(data);
+                            resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" + head + "Content-Length: " + sb.Length + "\r\n\r\n";
+                            var sh = System.Text.Encoding.ASCII.GetBytes(resp); ns.Write(sh, 0, sh.Length); ns.Write(sb, 0, sb.Length); continue;
+                        }
+                        else if (req.StartsWith("POST /save"))
+                        {   // le fond d'écran envoie la sauvegarde → on l'écrit dans un vrai fichier
+                            SaveStore.Write(reqBody);
+                            resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" + head + "Content-Length: 2\r\n\r\n{}";
                         }
                         else if (req.StartsWith("GET /game"))
                         {   // le jeu 3D du fond d'écran est lancé (signal toutes les secondes) : la caisse se cache
@@ -1171,13 +1193,24 @@ namespace NeonArsenal
         }
     }
 
+    // ------------------------------------------------------------------ Sauvegarde durable du jeu
+    // Le navigateur de Lively range son localStorage dans un dossier TEMPORAIRE effacé au redémarrage :
+    // la progression serait perdue. On la garde donc ici, dans un vrai fichier, via la caisse.
+    static class SaveStore
+    {
+        static readonly string File_ = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NeonArsenal", "sauvegarde-jeu.json");
+        static readonly object Lock = new object();
+        public static string Read() { try { lock (Lock) return File.Exists(File_) ? File.ReadAllText(File_, System.Text.Encoding.UTF8) : "{}"; } catch { return "{}"; } }
+        public static void Write(string json) { try { if (string.IsNullOrEmpty(json) || json.Length < 2 || json[0] != '{') return; lock (Lock) { Directory.CreateDirectory(System.IO.Path.GetDirectoryName(File_)); File.WriteAllText(File_, json, new System.Text.UTF8Encoding(false)); } } catch { } }
+    }
+
     // ------------------------------------------------------------------ Mises à jour
     // Toutes les 6 heures, la caisse regarde la dernière version publiée sur GitHub. Si elle est plus récente,
     // le fond d'écran affiche une fenêtre : « Installer » télécharge le nouvel installateur et le lance en mode
     // mise à jour (il ferme et efface l'ancienne version, puis met la nouvelle).
     public static class Updater
     {
-        public const string Version = "2.4.0";
+        public const string Version = "2.4.1";
         const string Repo = "Nathou123058/neon-drive";
         static volatile string latest, notes = "", state = "";
         static string dismissed;

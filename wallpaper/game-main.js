@@ -561,7 +561,7 @@ function worldInit() {
   if (WORLD.baseHeli) { const h = newVeh("heli", WORLD.baseHeli[0], WORLD.baseHeli[1], WORLD.baseHeli[2], { paint: [.28, .32, .2], mil: true }); }
   if (WORLD.helipad) newVeh("heli", WORLD.helipad[0], WORLD.helipad[1], WORLD.helipad[2], { paint: [.9, .9, .92] });
   homesInit(); beatInit(); gangsInit(); simInit(); for (const [x, z, yaw] of WORLD.richCars) newVeh(pickR(["super", "luxe", "sport", "luxe"]), x, z, yaw);
-  if (!G.saveHooks) { G.saveHooks = 1; const sv = () => { try { saveGame(); } catch (e) { } };
+  if (!G.saveHooks) { G.saveHooks = 1; const sv = () => { try { saveGame(); const j = localStorage.getItem(SAVE_KEY); if (j && navigator.sendBeacon) navigator.sendBeacon("http://127.0.0.1:47321/save", j); } catch (e) { } };
     window.addEventListener("beforeunload", sv); window.addEventListener("pagehide", sv);
     document.addEventListener("visibilitychange", () => { if (document.hidden) sv(); }); }
   worldReady = true;
