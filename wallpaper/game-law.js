@@ -91,6 +91,7 @@ function setWanted(s) {
   if (s > GS.wanted) { sfx("zap"); toast(s === 1 ? "La police te recherche !" : s === 6 ? "★★★★★★ — LA TOTALE : chars, hélicos armés, SWAT, armée et snipers !" : s === 5 ? "Recherché : ★★★★★ — l'armée est sur ta piste !" : s === 4 ? "Recherché : ★★★★ — le SWAT arrive !" : s === 3 ? "Recherché : ★★★ — SWAT avec boucliers et armes lourdes !" : "Recherché : " + "★".repeat(s), "#ff5a6a"); }
   GS.wanted = s; GS.evade = 0;
   if (s === 0) {
+    if (typeof simWanted0 === "function") simWanted0();
     for (let i = VEHS.length - 1; i >= 0; i--) { const v = VEHS[i]; if (!v.ai || (v.ai.mode !== "chase" && v.ai.mode !== "air")) continue;
       v.siren = false; v.deployed = false;
       if (v.unit && v !== PL.veh) { VEHS.splice(i, 1); continue; }

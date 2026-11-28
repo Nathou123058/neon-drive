@@ -84,7 +84,7 @@ function vehPhysics(v, inp, dt) {
   if (v.T.heli) return heliPhysics(v, inp, dt);
   if (v.T.jet) return jetPhysics(v, inp, dt);
   if (v.dmg >= 1) inp = { thr: 0, steer: inp.steer, fly: false, turbo: false };          // moteur HS
-  const T = v.T, tune = v.tune || 1, fx = Math.sin(v.yaw), fz = -Math.cos(v.yaw), canFly = v.fly && v.world === "sim";   // on ne vole que dans la simulation
+  const T = v.T, tune = v.tune || 1, fx = Math.sin(v.yaw), fz = -Math.cos(v.yaw), canFly = v.world === "sim";            // dans la simulation, TOUTES les voitures volent — on ne vole que dans la simulation
   let vf = v.vx * fx + v.vz * fz;
   const E = engOf(v), [kw, kg, gears, fd, red, cda, brk, awd, wr] = E, mu = (T.grip / 10) * (v.grip || 1) * (v.world === "real" ? 1 - WX.wet * .25 : 1), g = 9.81;
   const tb = inp.turbo && v.onGround, hb = !!inp.hand && v.onGround;

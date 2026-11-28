@@ -134,7 +134,7 @@ function breach(to) {
 function arrive(to) {
   G.world = to; G.pendingWorld = null; G.shadowOnce = false; CAMS.pos = null;
   const sp = Math.max(PL.mode === "car" ? 18 : 3, G.breachSpeed || 0);
-  if (to === "sim") { if (GS.wanted) { setWanted(0); toast("La police a perdu ta trace…"); } if (MIS) endMission("Mission abandonnée", "#ff5a6a"); }
+  if (to === "sim") { if (MIS) endMission("Mission abandonnée", "#ff5a6a"); if (GS.wanted) { toast("La police te suit dans la simulation !", "#ff5a6a"); G.simEvade = 0; } }
   const o = PL.mode === "car" ? PL.veh : PL; let yaw;
   if (to === "real") { o.x = clamp(o.x, -MON.w / 2 + 5, MON.w / 2 - 5); o.y = clamp(o.y, MON.y0 + .2, MON.y0 + MON.h - 4); o.z = 3; yaw = clamp(((o.yaw % 6.283) + 6.283) % 6.283, Math.PI - .5, Math.PI + .5); }
   else { o.z = -2; o.x = clamp(o.x, -400, 400); yaw = clamp(Math.atan2(Math.sin(o.yaw), Math.cos(o.yaw)), -.5, .5); }
@@ -201,7 +201,7 @@ function buildScene(cam) {
       else drawBeam(MIS.tx, MIS.tz, [1, .85, .2]);
     }
     updateFireworks(dt);
-  } else if (G.world === "sim") { simTraffic(0, true); fighters(0, true); }
+  } else if (G.world === "sim") { simTraffic(0, true); fighters(0, true); simDraw(cam, dt); }
   if (GS.wp && G.world === "real") drawBeam(GS.wp.x, GS.wp.z, [.75, .3, 1]);
   smokeUpdate(dt, cam); drawRain(cam); weaponsDraw(dt); gearDraw();
   shardParts(dt);
@@ -237,7 +237,7 @@ function update(dt) {
   if (G.world === "real") {
     const t0 = GS.tod; GS.tod = (GS.tod + dt / 60) % 24; if (t0 < 8 && GS.tod >= 8) payday();
     updateVehicles(dt); updateNPCs(dt); updateWanted(dt); unitsUpdate(dt); updateMission(dt); updateCollect(dt);
-  } else if (G.world === "sim") { simTraffic(dt, false); fighters(dt, false); updateCollect(dt); if (G.frame === 8) G.snapNext = true; }
+  } else if (G.world === "sim") { simTraffic(dt, false); fighters(dt, false); updateCollect(dt); simUpdate(dt); if (G.frame === 8) G.snapNext = true; }
   else if (G.world === "inside") unitsUpdate(dt);
   robUpdate(dt); chaosUpdate(dt); lifeUpdate(dt); gearUpdate(dt); questUpdate(dt); questTick2(dt); orderUpdate(dt);
   sanitize();
@@ -352,7 +352,7 @@ function clockStr() { const h = Math.floor(GS.tod), m = Math.floor((GS.tod - h) 
 function setTxt(el, k, v) { if (HUD.last[k] !== v) { HUD.last[k] = v; el.innerHTML = v; } }
 function hud(dt, cam) {
   setTxt(HUD.money, "m", GS.money.toLocaleString("fr-FR") + " $");
-  const ar = GS.armor || 0; HUD.ar.style.display = ar > 0 && G.world === "real" ? "block" : "none"; HUD.ar.firstChild.style.width = Math.min(100, ar > 100 ? ar / 2 : ar) + "%"; gearHud();
+  const ar = GS.armor || 0; HUD.ar.style.display = ar > 0 && G.world === "real" ? "block" : "none"; HUD.ar.firstChild.style.width = Math.min(100, ar > 100 ? ar / 2 : ar) + "%"; gearHud(); if (typeof simHud === "function") simHud();
   const cw = curW(), clip = W8.clip[GS.cur] == null ? Math.min(cw.mag || 0, ammoOf(GS.cur)) : W8.clip[GS.cur];
   setTxt(HUD.wep, "w", PL.mode === "foot" && (G.world === "real" || armedInside()) && GS.cur !== "fist" ? cw.name + (cw.melee ? "" : cw.throw ? "  ×" + ammoOf(GS.cur) : "  " + (W8.reload > 0 ? "recharge…" : clip + " | " + Math.max(0, ammoOf(GS.cur) - clip))) : "");
   const hp = GS.hp == null ? 100 : GS.hp; HUD.hp.firstChild.style.width = hp + "%"; HUD.hp.className = hp < 35 ? "low" : ""; HUD.hp.style.display = G.world === "real" ? "block" : "none";
@@ -427,12 +427,15 @@ function blips() {
     out.push({ x: (BASE.x0 + BASE.x1) / 2, z: (BASE.z0 + BASE.z1) / 2, t: "✪", col: [1, .3, .2], name: "BASE MILITAIRE (zone interdite : chars, avions de chasse)", edge: true });
     for (const v of VEHS) if (v.mil && !v.stolen && (v.T.tank || v.T.jet) && v.world === "real") out.push({ x: v.x, z: v.z, t: v.T.jet ? "✈" : "▣", col: [.75, .85, .5] });
     lifeBlips(out); questBlips(out); orderBlips(out);
-  } else if (G.world === "sim") { out.push({ x: TOWER.x, z: TOWER.z, t: "⚔", col: [1, .2, .85] }); WORLD.chips.forEach((c, i) => { if (c.w === "sim" && GS.chips.indexOf(i) < 0 && GS.mapBought) out.push({ x: c.x, z: c.z, dot: "#00e5ff", small: true }); }); }
+  } else if (G.world === "sim") { simBlips(out); }
   void p; return out;
 }
 function drawWorldMap(c, s, real) {
   if (!real) { c.fillStyle = "#14062a"; c.fillRect(-5000, -5000, 10000, 10000); c.strokeStyle = "rgba(176,38,255,.5)"; c.lineWidth = 14; for (let k = -40; k <= 40; k++) { c.beginPath(); c.moveTo(k * 90, -4000); c.lineTo(k * 90, 4000); c.moveTo(-4000, k * 90); c.lineTo(4000, k * 90); c.stroke(); }
-    c.strokeStyle = "#00e5ff"; c.lineWidth = 6 / s; c.beginPath(); c.moveTo(-4000, 0); c.lineTo(4000, 0); c.stroke(); return; }
+    c.strokeStyle = "#00e5ff"; c.lineWidth = 6 / s; c.beginPath(); c.moveTo(-4000, 0); c.lineTo(4000, 0); c.stroke();
+    if (WORLD.rings) { c.strokeStyle = "rgba(0,229,255,.5)"; c.lineWidth = 3 / s; c.beginPath(); for (let k = 0; k <= WORLD.rings.length; k++) { const rg = WORLD.rings[k % WORLD.rings.length]; if (k === 0) c.moveTo(rg.x, rg.z); else c.lineTo(rg.x, rg.z); } c.stroke();
+      for (const rg of WORLD.rings) { c.fillStyle = "#1f8fff"; c.beginPath(); c.arc(rg.x, rg.z, 8 / s, 0, 6.28); c.fill(); } }
+    c.fillStyle = "#ff2bd6"; c.fillRect(TOWER.x - TOWER.w / 2, TOWER.z - TOWER.d / 2, TOWER.w, TOWER.d); return; }
   c.fillStyle = "#1d4a66"; c.fillRect(-5000, -5000, 10000, 10000);
   c.fillStyle = "#cdbb8a"; c.fillRect(-900, -900, 1800, 1800); c.fillStyle = "#4f7a3a"; c.fillRect(-830, -830, 1660, 1660);
   c.fillStyle = "#6e6c68"; c.fillRect(-813, -813, 1626, 1626);
@@ -555,7 +558,7 @@ function worldInit() {
   for (const [x, z] of WORLD.baseSnipers || []) { const u = newUnit("sniper", x, z, "post"); u.y = 10.75; u.home = true; u.yaw = yawTo(-650 - x, -650 - z) + Math.PI; }
   if (WORLD.baseHeli) { const h = newVeh("heli", WORLD.baseHeli[0], WORLD.baseHeli[1], WORLD.baseHeli[2], { paint: [.28, .32, .2], mil: true }); }
   if (WORLD.helipad) newVeh("heli", WORLD.helipad[0], WORLD.helipad[1], WORLD.helipad[2], { paint: [.9, .9, .92] });
-  homesInit(); beatInit(); gangsInit(); for (const [x, z, yaw] of WORLD.richCars) newVeh(pickR(["super", "luxe", "sport", "luxe"]), x, z, yaw);
+  homesInit(); beatInit(); gangsInit(); simInit(); for (const [x, z, yaw] of WORLD.richCars) newVeh(pickR(["super", "luxe", "sport", "luxe"]), x, z, yaw);
   worldReady = true;
 }
 function enterCockpit(k) {

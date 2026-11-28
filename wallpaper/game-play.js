@@ -9,12 +9,12 @@ const GS = {
   money: 500, tod: 9.5, look: { skin: SKINS[1], shirt: [.1, .55, .6], pants: [.08, .08, .1], hair: HAIRS[0], shoes: [.92, .92, .92], top: "tee", jacket: null, hairStyle: "short", fem: false, beard: false, hat: null, h: 1, wide: 1, long: false, glasses: false, cowboy: false, crown: false },
   items: {}, owned: {}, resume: null, xp: 0, day: 0, hp: 100, wp: null, prices: null, hist: null, port: null, myCar: null, chips: [], stunts: [], radarBest: {}, raceBest: {}, rewards: {}, mapBought: false, tips: [],
   stats: { dist: 0, maxKmh: 0, arrests: 0, deliveries: 0, fares: 0, races: 0, wins: 0, knocked: 0, stunts: 0, play: 0 },
-  energy: 0, wanted: 0, heat: 0, evade: 0, bustT: 0, robbed: {}, swimTip: 0, homes: {}, burgled: {}, pills: {}, mods: {}, story: 0, medkit: 0, jail: null
+  energy: 0, wanted: 0, heat: 0, evade: 0, bustT: 0, robbed: {}, swimTip: 0, homes: {}, burgled: {}, pills: {}, mods: {}, story: 0, medkit: 0, jail: null, simCores: 0
 };
 const SAVE_KEY = "neondrive.game.v1";
 function saveGame() {
   if (G.noSave) return;
-  try { if (typeof resumeSnapshot === "function") resumeSnapshot(); const o = {}; for (const k of ["money", "tod", "look", "items", "owned", "xp", "day", "hp", "wp", "prices", "hist", "port", "arms", "cur", "armor", "resume", "myCar", "chips", "stunts", "radarBest", "raceBest", "rewards", "mapBought", "tips", "stats", "robbed", "swimTip", "homes", "burgled", "pills", "mods", "story", "medkit", "jail"]) o[k] = GS[k]; localStorage.setItem(SAVE_KEY, JSON.stringify(o)); } catch (e) { }
+  try { if (typeof resumeSnapshot === "function") resumeSnapshot(); const o = {}; for (const k of ["money", "tod", "look", "items", "owned", "xp", "day", "hp", "wp", "prices", "hist", "port", "arms", "cur", "armor", "resume", "myCar", "chips", "stunts", "radarBest", "raceBest", "rewards", "mapBought", "tips", "stats", "robbed", "swimTip", "homes", "burgled", "pills", "mods", "story", "medkit", "jail", "simCores"]) o[k] = GS[k]; localStorage.setItem(SAVE_KEY, JSON.stringify(o)); } catch (e) { }
 }
 function loadGame() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) || "null"); if (s) for (const k in s) if (k in GS) GS[k] = s[k]; } catch (e) { } }
 function money(n) { GS.money = Math.max(0, Math.round(GS.money + n)); }
