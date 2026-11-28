@@ -1176,7 +1176,7 @@ namespace NeonArsenal
     // mise à jour (il ferme et efface l'ancienne version, puis met la nouvelle).
     public static class Updater
     {
-        public const string Version = "2.2.0";
+        public const string Version = "2.2.1";
         const string Repo = "Nathou123058/neon-drive";
         static volatile string latest, notes = "", state = "";
         static string dismissed;
