@@ -424,7 +424,7 @@ namespace NeonArsenal
             bool pressed = false; Point downAt = new Point();
             root.MouseLeftButtonDown += (s, e) =>
             {
-                if (e.ClickCount >= 2) { pressed = false; Toggle(); e.Handled = true; return; }
+                if (e.ClickCount >= 2) { pressed = false; Toggle(); Updater.CheckNow(true); e.Handled = true; return; }
                 pressed = true; downAt = e.GetPosition(this);
             };
             root.MouseLeftButtonUp += (s, e) => pressed = false;
@@ -444,8 +444,9 @@ namespace NeonArsenal
             menu.Opened += (s, e) => { mDisc.IsChecked = Settings.Discreet; mPause.IsChecked = Settings.Paused; };
             var m2 = new MenuItem { Header = "Quitter Neon Arsenal (réafficher les icônes)" };
             m2.Click += (s, e) => { Desktop.SetIcons(true); Quitting = true; BeepMute.Restore(); Application.Current.Shutdown(); };
+            var mUpd = new MenuItem { Header = "Vérifier les mises à jour…" }; mUpd.Click += (s, e) => Updater.CheckNow(false);
             menu.Items.Add(m1); menu.Items.Add(new Separator()); menu.Items.Add(mSet); menu.Items.Add(mDisc); menu.Items.Add(mPause);
-            menu.Items.Add(new Separator()); menu.Items.Add(m2);
+            menu.Items.Add(new Separator()); menu.Items.Add(mUpd); menu.Items.Add(m2);
             root.ContextMenu = menu;
             return root;
         }
@@ -1176,15 +1177,15 @@ namespace NeonArsenal
     // mise à jour (il ferme et efface l'ancienne version, puis met la nouvelle).
     public static class Updater
     {
-        public const string Version = "2.3.1";
+        public const string Version = "2.3.2";
         const string Repo = "Nathou123058/neon-drive";
         static volatile string latest, notes = "", state = "";
         static string dismissed;
         public static void Start() { var t = new Thread(Loop) { IsBackground = true }; t.Start(); }
         static void Loop()
         {
-            Thread.Sleep(15000);
-            while (true) { try { Check(); } catch (Exception ex) { BoxWindow.Log("maj: " + ex.Message); } Thread.Sleep(6 * 3600 * 1000); }
+            Thread.Sleep(8000);
+            while (true) { try { Check(); } catch (Exception ex) { BoxWindow.Log("maj: " + ex.Message); } Thread.Sleep(20 * 60 * 1000); }
         }
         static void Check()
         {
@@ -1205,6 +1206,20 @@ namespace NeonArsenal
             string s = ",\"version\":\"" + Version + "\"";
             if (latest != null && latest != dismissed) s += ",\"update\":\"" + latest + "\",\"notes\":\"" + notes.Replace("\\n", " ").Replace("\\r", "") + "\",\"updState\":\"" + state + "\"";
             return s;
+        }
+        // vérifie tout de suite (bouton du menu / double-clic). silent = pas de message si déjà à jour.
+        public static void CheckNow(bool silent)
+        {
+            new Thread(() =>
+            {
+                try { Check(); } catch (Exception ex) { BoxWindow.Log("maj: " + ex.Message); }
+                var app = Application.Current; if (app == null) return;
+                app.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (latest != null) Ask();
+                    else if (!silent) { try { MessageBox.Show("Neon Drive est à jour (version " + Version + ").", "Neon Drive", MessageBoxButton.OK, MessageBoxImage.Information); } catch { } }
+                }));
+            }) { IsBackground = true }.Start();
         }
         public static string Later() { dismissed = latest; if (popup != null) Application.Current.Dispatcher.BeginInvoke(new Action(() => { try { popup.Close(); } catch { } popup = null; })); return "{\"ok\":1}"; }
         // une vraie fenêtre Windows, au premier plan : on la voit même si le bureau est caché
