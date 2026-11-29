@@ -81,6 +81,7 @@ function topSpeed(type) {
 for (const t in ENG) if (VT[t]) { VT[t].maxV = topSpeed(t); VT[t].mass = ENG[t][1] / 1300; }
 function powerShape(x) { return clamp(.35 + 1.1 * x - .45 * x * x, .3, 1); }
 function vehPhysics(v, inp, dt) {
+  if (v.type === "sub" && typeof subPhysics === "function") return subPhysics(v, inp, dt);
   if (v.T.boat) return boatPhysics(v, inp, dt);
   if (v.T.heli) return heliPhysics(v, inp, dt);
   if (v.T.jet) return jetPhysics(v, inp, dt);

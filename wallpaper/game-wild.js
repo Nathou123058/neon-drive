@@ -70,6 +70,10 @@ function decorateWild(r) {
     buildCarrier();
     // ---- BASE SOUS-MARINE : bouée/sas + sous-marin émergé ----
     buildSubStation();
+    // ---- FOND MARIN (visible quand on plonge en sous-marin) ----
+    pBox(0, -9, 0, 0, 1700, .3, 1700, .06, .14, .18);
+    for (let k = 0; k < 40; k++) { const sx = wR(-1500, 1500), sz = wR(950, 1500); if (Math.max(Math.abs(sx), Math.abs(sz)) < 920) continue; pBox(sx, -8.5 + wR(0, .8), sz, wR(0, 6), wR(2, 9), wR(.4, 1.6), wR(2, 9), .08, .18, .2); } // rochers/relief du fond
+    for (let k = 0; k < 24; k++) { const a = k / 24 * 6.28; pBox(NZONE.x0 + (NZONE.x1 - NZONE.x0) * (k / 24), -7, NZONE.z0 + wR(-4, 4), 0, 8, 4, .3, .9, .7, .1, .12); void a; } // ligne de bouées/barrage immergé de la zone
     // enregistrer la base sous-marine comme lieu visitable
     if (WORLD && WORLD.venues && !WORLD.venues.some(v => v.kind === "subbase")) {
       WORLD.venues.push({ kind: "subbase", name: "Base sous-marine", icon: "🌊", door: [SUBB.x, SUBB.z + 3], nx: 0, nz: 1, yaw: Math.PI, col: [.3, .7, 1], id: "subbase", lot: { i: 0, j: 0 } });
@@ -208,6 +212,12 @@ function buildCarrier() {
 }
 function buildSubStation() {
   const X = SUBB.x, Z = SUBB.z, sub = [.18, .22, .2], grey = [.45, .5, .52], dk = [.22, .25, .28];
+  // collisions : on ne traverse plus la base (plateforme, tour-balise, sous-marins amarrés)
+  if (WORLD && WORLD.specials) {
+    WORLD.specials.push({ x: X, z: Z, w: 26, d: 26, h: .9 });                                 // plateforme (on peut monter dessus)
+    WORLD.specials.push({ x: X, z: Z - 4, w: 4.6, d: 4.6, h: 11 });                            // tour-balise (mur solide)
+    for (let n = 0; n < 3; n++) { const sx = X + 9 + n * 0.5, szz = Z + 6 + n * 7 - 7; WORLD.specials.push({ x: sx + 1, z: szz, w: 30, d: 5.6, h: 3 }); } // coques des sous-marins amarrés
+  }
   // GRANDE plateforme navale flottante
   pBox(X, .25, Z, 0, 13, .35, 13, grey[0], grey[1], grey[2]);
   pBox(X, .46, Z, 0, 12, .1, 12, .3, .34, .38, -2);
@@ -363,13 +373,17 @@ function wildUpdate(dt) {
     G.inNavy = nz;
     if (nz && GS.wanted < 6) { G.navyT = (G.navyT || 0) + dt; if (G.navyT >= 60) { G.navyT -= 60; if (typeof setWanted === "function") setWanted((GS.wanted || 0) + 1); } }
     navyDefense(dt, p, nz);
+    // sous-marin : astuce de contrôle + voile bleue en plongée
+    const inSub = PL.mode === "car" && PL.veh && PL.veh.type === "sub";
+    if (inSub && !G.subTip) { G.subTip = 1; toast("Sous-marin : ESPACE pour plonger sous l'eau, T pour remonter.", "#8fe"); }
+    subOverlay(inSub && !!PL.veh.submerged);
   } catch (e) { }
 }
 function navyDefense(dt, p, nz) {
   // sous-marins PILOTABLES amarrés près de la plateforme (spawn une seule fois quand on approche)
   if (!WILDNAVY.spawned && Math.abs(p[0] - SUBB.x) < 700 && Math.abs(p[2] - SUBB.z) < 700 && typeof newVeh === "function") {
     WILDNAVY.spawned = true;
-    try { for (const [ox, oz] of [[-7, 12], [7, 16], [20, 9]]) { const v = newVeh("sub", SUBB.x + ox, SUBB.z + oz, Math.PI, { paint: [.16, .2, .19] }); v.navy = true; WILDNAVY.subs.push(v); } } catch (e) { }
+    try { for (const [ox, oz] of [[-32, -14], [-32, -4], [-32, 6]]) { const v = newVeh("sub", SUBB.x + ox, SUBB.z + oz, Math.PI / 2, { paint: [.16, .2, .19] }); v.navy = true; WILDNAVY.subs.push(v); } } catch (e) { }
   }
   // SNIPERS stationnés : apparaissent à l'approche, disparaissent quand on s'éloigne
   const near = nz || Math.abs(p[0] - NAVY.x) < 300 || Math.abs(p[0] - CARR.x) < 300;
@@ -585,6 +599,42 @@ function drawSub(v, F, pc) {
   pL(F, 0, 1.1, -L * .46, .08, 1.1, .6, dk[0], dk[1], dk[2]);                        // dérive arrière
   pL(F, 0, .5, -L * .5, .5, .5, .1, .6, .6, .62, -2);                                // hélice
   if (v === PL.veh || v.driver) pLC(F, 0, 2.15, -.4, .22, .25, .22, (v.driver || GS.look).skin);
+}
+
+/* ---------- physique du sous-marin : avance comme un bateau + PLONGÉE (ESPACE plonger, T remonter) ---------- */
+function subPhysics(v, inp, dt) {
+  const gi = groundInfo(v.x, v.z, 0), water = gi.water;
+  const fx = Math.sin(v.yaw), fz = -Math.cos(v.yaw), rx = Math.cos(v.yaw), rz = Math.sin(v.yaw);
+  let vf = v.vx * fx + v.vz * fz, vl = v.vx * rx + v.vz * rz;
+  if (water && v.dmg < 1) { const max = v.T.maxV; if (inp.thr > 0) vf += (vf < max ? v.T.acc * inp.thr : 0) * dt; else if (inp.thr < 0) vf -= (vf > 0 ? 7 : 3) * -inp.thr * dt; }
+  vf -= Math.sign(vf) * (.35 + .005 * vf * vf) * dt * (water ? 1 : 30); if (!water) vf *= Math.exp(-6 * dt);
+  v.yawRate += (inp.steer * .8 * clamp(Math.abs(vf) / 6, .2, 1) * Math.sign(vf || 1) - v.yawRate) * Math.min(1, dt * 3); v.yaw += v.yawRate * dt;
+  vl *= Math.exp(-v.T.grip * dt);
+  const nfx = Math.sin(v.yaw), nfz = -Math.cos(v.yaw), nrx = Math.cos(v.yaw), nrz = Math.sin(v.yaw);
+  v.vx = nfx * vf + nrx * vl; v.vz = nfz * vf + nrz * vl;
+  v.x += v.vx * dt; v.z += v.vz * dt;
+  // profondeur : ESPACE (fly) plonge, T (turbo) remonte ; sinon on garde la profondeur (ballast)
+  const dive = (inp.fly ? 1 : 0) - (inp.turbo ? 1 : 0);
+  v.dive = clamp((v.dive || 0) + dive * dt * 3.5, 0, water ? 8 : 0);
+  if (!water) v.dive = Math.max(0, v.dive - dt * 2);
+  v.y = -v.dive + (water && v.dive < .25 ? Math.sin(G.t * 1.7 + v.id) * .07 : 0);
+  v.pitch += ((v.dive < .05 ? -Math.min(.12, Math.abs(vf) * .005) : -dive * .22) - v.pitch) * Math.min(1, dt * 3);
+  v.roll += (-v.yawRate * vf * .01 - v.roll) * Math.min(1, dt * 4);
+  v.speed = vf; v.onGround = true; v.inWater = false; v.vy = 0; v.susp = 0;
+  v.submerged = v.dive > .6;
+  if (water && v.dive < .3 && Math.abs(vf) > 4 && Math.random() < dt * 22) { try { SMOKE.push({ x: v.x - nfx * v.T.len * .5 + rnd(-.6, .6), y: .06, z: v.z - nfz * v.T.len * .5 + rnd(-.6, .6), s: .22, life: 1.3, foam: true }); } catch (e) { } }
+  else if (v.submerged && Math.random() < dt * 14) { try { SMOKE.push({ x: v.x + rnd(-.8, .8), y: v.y + 1 + rnd(0, .5), z: v.z + rnd(-.8, .8), s: .12, life: 1, foam: true }); } catch (e) { } } // bulles
+}
+// voile bleue quand on est en plongée
+function subOverlay(on) {
+  try {
+    let el = document.getElementById("gDive");
+    if (!on) { if (el) el.style.display = "none"; return; }
+    if (!el) { el = document.createElement("div"); el.id = "gDive";
+      el.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:14;background:radial-gradient(ellipse at center, rgba(10,70,105,.22) 25%, rgba(3,26,52,.74) 100%)";
+      const h = document.getElementById("gHud"); if (h) h.insertBefore(el, h.firstChild); else return; }
+    el.style.display = "block";
+  } catch (e) { }
 }
 
 /* ---------- repères carte/radar : navire de guerre + base sous-marine ---------- */
