@@ -99,7 +99,7 @@ function context() {
   }
   if (PL.mode === "foot" && G.world !== "inside") {
     for (const v of VEHS) { if (v.world !== G.world) continue; const d = Math.hypot(v.x - PL.x, v.z - PL.z); if (d < v.T.len / 2 + 1.8 && Math.abs(v.y - PL.y) < 2.5) offer(v.T.heli && !v.rented && !GS.items.heli && !v.mil ? "Hélicoptère : louer ou acheter" : (v.ai && v.driver ? "Voler : " : "Monter : ") + v.T.name + (v.mine ? " (à toi)" : ""), () => v.T.heli && !v.rented && !GS.items.heli && !v.mil ? heliMenu(v) : enterVehicle(v), d + .5); }
-    if (G.world === "real") for (const n of NPCS) { if (n.mode === "down" || n.mode === "ride" || n.mode === "gone") continue; const d = Math.hypot(n.x - PL.x, n.z - PL.z); if (d < 2.3) offer("Parler", () => talk(n), d + .8); }
+    if (G.world === "real") for (const n of NPCS) { if (n.mode === "down" || n.mode === "ride" || n.mode === "gone" || ["fight","brawl","robber","mugged","stand","flee","hurt"].indexOf(n.mode) >= 0 || n.hostile) continue; const d = Math.hypot(n.x - PL.x, n.z - PL.z); if (d < 2.3) offer("Parler", () => talk(n), d + .8); }
   } else if (PL.mode === "car" && G.world !== "inside") { const nm = PL.veh.T.tank ? "du char" : PL.veh.T.jet ? "l'avion" : PL.veh.T.heli ? "l'hélicoptère" : PL.veh.T.boat ? "du bateau" : PL.veh.T.bike ? "de la moto" : "de la voiture"; offer(PL.veh.T.boat ? "Quitter le bateau" : (PL.veh.onGround || PL.veh.y < 1 ? "Sortir " : "Sauter ") + (nm.startsWith("l'") ? "de " + nm : nm), exitVehicle, 50); }
   lifeOffers(offer, p); questOffers(offer, p);
   if (best) { G.prompt = best.label; if (kp("E")) { KP.E = false; best.act(); } }
@@ -109,6 +109,7 @@ const TALK = ["Belle journée, hein ?", "T'as vu l'écran géant sur la place ? 
   "Le Tour de l'île, c'est la course la plus dure !", "Je cherche mon chat. Tu l'as pas vu ?", "Ça fait une heure que j'attends le bus.", "La plage est trop belle au coucher du soleil.", "Salut !", "Laisse-moi tranquille.",
   "Au dépôt, ils paient bien pour les livraisons.", "Les taxis jaunes, ça rapporte si tu conduis bien.", "Y a un skatepark avec des rampes énormes à l'est.", "Tu sais qu'on peut sauter du bout de la jetée ?"];
 function talk(n) {
+  if (["fight","brawl","robber","mugged","stand"].indexOf(n.mode) >= 0 || n.hostile) return;   // un PNJ qui se défend/t'attaque ne se calme pas si on lui parle
   n.mode = "talk"; n.timer = 4.5;
   const r = Math.random(), un = WORLD.chips.map((c, i) => i).filter(i => GS.chips.indexOf(i) < 0 && GS.tips.indexOf(i) < 0 && WORLD.chips[i].w === "real");
   if (r < .18 && un.length) { const i = pickR(un); GS.tips.push(i); say(n, "Psst… j'ai vu une puce néon briller pas loin. Je te la note sur ta carte.", 5); toast("Nouvelle puce repérée sur la carte (M)"); }
@@ -567,6 +568,10 @@ function worldInit() {
   worldReady = true;
 }
 function enterCockpit(k) {
+  if (!window.__saveReady) {                                // on attend la sauvegarde durable avant de lancer
+    if (!G.waitSave0) G.waitSave0 = performance.now();
+    if (performance.now() - G.waitSave0 < 6000) { setTimeout(function () { try { if (!window.cockpitOn) enterCockpit(k); } catch (e) { } }, 150); return true; }
+  }
   try { if (!GPU) { GPU = gInit(); if (GPU && !worldReady) worldInit(); } } catch (e) { const el = $("err"); if (el) el.textContent += "3D: " + e.message + "\n"; GPU = null; }
   if (!GPU) return false;
   G.on = true; window.cockpitOn = true; G.car = k; k.state = "cockpit"; carDrive = null; carHeld = null;

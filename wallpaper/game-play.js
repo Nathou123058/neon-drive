@@ -12,17 +12,27 @@ const GS = {
   energy: 0, wanted: 0, heat: 0, evade: 0, bustT: 0, robbed: {}, swimTip: 0, homes: {}, burgled: {}, pills: {}, mods: {}, story: 0, medkit: 0, jail: null, simCores: 0
 };
 const SAVE_KEY = "neondrive.game.v1";
+window.__saveReady = false; window.__cloudSave = null;
+(function fetchCloudSave(tries) {                                  // la caisse garde la sauvegarde dans un vrai fichier
+  try {
+    fetch("http://127.0.0.1:47321/save", { cache: "no-store" })
+      .then(function (r) { if (!r.ok) throw 0; return r.text(); })
+      .then(function (t) { window.__cloudSave = (t && t.length > 2 && t.charAt(0) === "{") ? t : null; window.__saveReady = true; })
+      .catch(function () { if (tries > 0) setTimeout(function () { fetchCloudSave(tries - 1); }, 700); else window.__saveReady = true; });
+  } catch (e) { if (tries > 0) setTimeout(function () { fetchCloudSave(tries - 1); }, 700); else window.__saveReady = true; }
+})(14);
 function saveToCrate(json) { try { fetch("http://127.0.0.1:47321/save", { method: "POST", body: json, headers: { "Content-Type": "text/plain" }, cache: "no-store" }).catch(() => { }); } catch (e) { } }
 function saveGame() {
-  if (G.noSave) return;
-  try { if (typeof resumeSnapshot === "function") resumeSnapshot(); const o = {}; for (const k of ["money", "tod", "look", "items", "owned", "xp", "day", "hp", "wp", "prices", "hist", "port", "arms", "cur", "armor", "resume", "myCar", "chips", "stunts", "radarBest", "raceBest", "rewards", "mapBought", "tips", "stats", "robbed", "swimTip", "homes", "burgled", "pills", "mods", "story", "medkit", "jail", "simCores"]) o[k] = GS[k]; const j = JSON.stringify(o); try { localStorage.setItem(SAVE_KEY, j); } catch (e) { } saveToCrate(j); } catch (e) { }
+  if (G.noSave || !G.saveOK) return;
+  try { if (typeof resumeSnapshot === "function") resumeSnapshot(); const o = {}; for (const k of ["money", "tod", "look", "items", "owned", "xp", "day", "hp", "wp", "prices", "hist", "port", "arms", "cur", "armor", "resume", "myCar", "chips", "stunts", "radarBest", "raceBest", "rewards", "mapBought", "tips", "stats", "robbed", "swimTip", "homes", "burgled", "pills", "mods", "story", "medkit", "jail", "simCores"]) o[k] = GS[k]; const j = JSON.stringify(o); try { localStorage.setItem(SAVE_KEY, j); } catch (e) { } if (G.cloudChecked) saveToCrate(j); } catch (e) { }
 }
 function loadGame() {
   let s = null;
-  try { const x = new XMLHttpRequest(); x.open("GET", "http://127.0.0.1:47321/save", false); x.send();      // fichier durable (survit aux redémarrages / mises à jour)
-    if (x.status === 200 && x.responseText && x.responseText.length > 2) s = JSON.parse(x.responseText); } catch (e) { }
+  try { if (window.__cloudSave) s = JSON.parse(window.__cloudSave); } catch (e) { }                        // fichier durable (survit aux redémarrages / mises à jour)
   if (!s) { try { s = JSON.parse(localStorage.getItem(SAVE_KEY) || "null"); } catch (e) { } }              // secours : localStorage de la session
   if (s) for (const k in s) if (k in GS) GS[k] = s[k];
+  G.cloudChecked = !!window.__saveReady;   // la caisse a répondu : on peut écrire sans risque d'écraser une vraie sauvegarde
+  G.saveOK = true;
 }
 function money(n) { GS.money = Math.max(0, Math.round(GS.money + n)); }
 function reward(text, amount, key) {
@@ -102,6 +112,11 @@ function buildInterior(v) {
       W2(-(w / 4 + .75), h / 2, d / 2 + .15, w / 2 - 1.5, h, .3); W2(w / 4 + .75, h / 2, d / 2 + .15, w / 2 - 1.5, h, .3);
       W2(0, h - .6, d / 2 + .15, 3, 1.2, .3); pBox(0, 1.2, d / 2 + .2, 0, 3, 2.4, .1, .6, .8, 1, .25);
       pBox(0, .03, d / 2 - .8, 0, 2.4, .02, 1.2, .1, .5, .2, .2);
+      const vg = [wall[0] * .5, wall[1] * .5, wall[2] * .55];                         // sas derrière la porte (pour ne pas voir le vide dehors)
+      pBox(0, -.05, d / 2 + 1.2, 0, 4.4, .1, 3, floor[0] * .8, floor[1] * .8, floor[2] * .8, fe);
+      pBoxC(0, h + .05, d / 2 + 1.2, 0, 4.4, .1, 3, ceil);
+      pBox(0, h / 2, d / 2 + 2.7, 0, 5, h, .3, vg[0], vg[1], vg[2], we);
+      pBox(-2.3, h / 2, d / 2 + 1.2, 0, .3, h, 3, vg[0], vg[1], vg[2], we); pBox(2.3, h / 2, d / 2 + 1.2, 0, .3, h, 3, vg[0], vg[1], vg[2], we);
     });
   };
   const box = (x, z, w, d, h, col, e = 0, solid = true, y0 = 0) => { I.items.push(() => pBox(x, y0 + h / 2, z, 0, w, h, d, col[0], col[1], col[2], e)); if (solid) I.boxes.push({ x, z, w, d }); };
