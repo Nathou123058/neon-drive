@@ -190,7 +190,7 @@ function buildScene(cam) {
   WORLD.chips.forEach((c, i) => { if (c.w !== G.world || GS.chips.indexOf(i) >= 0 || Math.abs(c.x - p[0]) > 300 || Math.abs(c.z - p[2]) > 300) return;
     const Fc = mkF(c.x, c.y + Math.sin(G.t * 2 + i) * .25, c.z, G.t * 2.5 + i, .785, 0); pL(Fc, 0, 0, 0, .8, .8, .8, 0, .95, 1, 1.8); pL(Fc, 0, 0, 0, .5, .5, .5, 1, 1, 1, 2); });
   if (G.world === "real") {
-    drawNPCs(cam); drawUnits(cam); drawLasers(); boomDraw(dt); lifeDraw(cam); questDraw(); orderDraw(cam); if (typeof wildDraw === "function") wildDraw(cam); trafficLights(p); for (const v of VEHS) if (v.ai && v.ai.mode === "air") drawSearchlight(v);
+    drawNPCs(cam); drawUnits(cam); drawLasers(); boomDraw(dt); lifeDraw(cam); questDraw(); orderDraw(cam); if (typeof wildDraw === "function") wildDraw(cam); if (typeof mpDraw === "function") mpDraw(cam); trafficLights(p); for (const v of VEHS) if (v.ai && v.ai.mode === "air") drawSearchlight(v);
     for (const m of MARKERS) if (!MIS && Math.abs(m.x - p[0]) < 200 && Math.abs(m.z - p[2]) < 200) drawMarker(m.x, 0, m.z, m.col, 1.4);
     for (const v of WORLD.venues) if (WALKIN.includes(v.kind) && Math.abs(v.door[0] - p[0]) < 120 && Math.abs(v.door[1] - p[2]) < 120) drawMarker(v.door[0], 0, v.door[1], v.kind === "prop" && GS.owned[v.id] ? [.3, 1, .5] : v.col, .7);
     for (const v of WORLD.venues) if ((v.kind === "garage" || v.kind === "wash" || v.kind === "repair") && Math.abs(v.drivePt[0] - p[0]) < 150 && Math.abs(v.drivePt[1] - p[2]) < 150) drawMarker(v.drivePt[0], 0, v.drivePt[1], v.col, 2);
@@ -430,7 +430,7 @@ function blips() {
     for (const n of NPCS) if (n.mode === "hurt") out.push({ x: n.x, z: n.z, dot: "#ff3040", edge: true, big: true });
     out.push({ x: (BASE.x0 + BASE.x1) / 2, z: (BASE.z0 + BASE.z1) / 2, t: "✪", col: [1, .3, .2], name: "BASE MILITAIRE (zone interdite : chars, avions de chasse)", edge: true });
     for (const v of VEHS) if (v.mil && !v.stolen && (v.T.tank || v.T.jet) && v.world === "real") out.push({ x: v.x, z: v.z, t: v.T.jet ? "✈" : "▣", col: [.75, .85, .5] });
-    lifeBlips(out); questBlips(out); orderBlips(out);
+    lifeBlips(out); questBlips(out); orderBlips(out); if (typeof wildBlips === "function") wildBlips(out);
   } else if (G.world === "sim") { simBlips(out); }
   void p; return out;
 }
@@ -452,6 +452,7 @@ function drawWorldMap(c, s, real) {
   drawBaseOnMap(c); drawDistrictsOnMap(c);
   c.fillStyle = "#7a5a3a"; c.fillRect(295, 880, 10, 180);
   c.fillStyle = "#111"; c.fillRect(-MON.w / 2, -2, MON.w, 4);
+  if (typeof wildMap === "function") wildMap(c);
 }
 function blipDraw(c, b, sx, sy, scale = 1) {
   if (b.dot) { c.fillStyle = b.dot; c.beginPath(); c.arc(sx, sy, (b.big ? 8 : b.small ? 3.5 : 5.5) * scale, 0, 6.283); c.fill(); if (b.big) { c.strokeStyle = "#000"; c.lineWidth = 2; c.stroke(); } return; }

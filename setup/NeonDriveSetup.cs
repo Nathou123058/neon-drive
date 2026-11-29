@@ -181,7 +181,7 @@ namespace NeonDriveSetup
                     Extract("saisons." + f, Path.Combine(SeasonsDir, f));
                 }
                 foreach (var res in Assembly.GetExecutingAssembly().GetManifestResourceNames())     // le jeu 3D (game-*.js)
-                    if (res.StartsWith("wall.game-")) Extract(res, Path.Combine(WallDir, res.Substring(5)));
+                    if (res.StartsWith("wall.game-") || res == "wall.mqtt.min.js") Extract(res, Path.Combine(WallDir, res.Substring(5)));
 
                 string settings = Path.Combine(LivelyData, "Settings.json");
                 if (Process.GetProcessesByName("Lively").Length == 0)

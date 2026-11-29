@@ -67,7 +67,7 @@ function decorateWild(r) {
     buildSubStation();
     // enregistrer la base sous-marine comme lieu visitable
     if (WORLD && WORLD.venues && !WORLD.venues.some(v => v.kind === "subbase")) {
-      WORLD.venues.push({ kind: "subbase", name: "Base sous-marine", door: [SUBB.x, SUBB.z + 2], nx: 0, nz: 1, yaw: Math.PI, col: [.3, .7, 1], id: "subbase", lot: { i: 0, j: 0 } });
+      WORLD.venues.push({ kind: "subbase", name: "Base sous-marine", icon: "🌊", door: [SUBB.x, SUBB.z + 3], nx: 0, nz: 1, yaw: Math.PI, col: [.3, .7, 1], id: "subbase", lot: { i: 0, j: 0 } });
     }
   } catch (e) { }
 }
@@ -166,20 +166,37 @@ function buildWarship() {
   pBox(X + W / 2 + 1.2, .5, Z - 3, 0, .05, .6, .05, .9, .8, .1, .8);
 }
 function buildSubStation() {
-  const X = SUBB.x, Z = SUBB.z, sub = [.18, .22, .2], grey = [.45, .5, .52];
-  // sas flottant (plateforme + anneau + échelle)
-  pBox(X, .25, Z, 0, 3, .3, 3, grey[0], grey[1], grey[2]);
-  pBox(X, .55, Z, 0, 1.3, .25, 1.3, .2, .22, .24); pBox(X, .75, Z, 0, 1, .12, 1, .1, .5, .7, .6);    // trappe lumineuse
-  for (let k = 0; k < 8; k++) { const a = k / 8 * 6.28; pBox(X + Math.cos(a) * 2.6, .5, Z + Math.sin(a) * 2.6, 0, .12, .5, .12, .9, .7, .1, .6); } // plots jaunes
-  // sous-marin émergé à côté
-  const sx = X + 10;
-  pSph(sx, .4, Z, 0, 4.5, 2.2, 2.2, sub);                                  // coque
-  for (let k = -1; k <= 1; k++) pSph(sx + k * 9, .4, Z, 0, 5, 2, 2, sub);
-  pBox(sx, 2.3, Z, 0, 1.4, 1.6, 2.4, sub[0] * 1.1, sub[1] * 1.1, sub[2] * 1.1); // kiosque
-  pBox(sx, 3.6, Z, 0, .1, 1.2, .1, .3, .3, .32); pBox(sx + .4, 4.1, Z, 0, .5, .08, .3, .3, .3, .32);
-  pBox(sx, 2.6, Z + 1.3, 0, .6, .3, .05, .3, .7, .9, .8);                  // hublots kiosque
-  // fanal
-  pSph(X, 1.1, Z, 0, .18, .18, .18, [.3, 1, .7], 1.4);
+  const X = SUBB.x, Z = SUBB.z, sub = [.18, .22, .2], grey = [.45, .5, .52], dk = [.22, .25, .28];
+  // GRANDE plateforme navale flottante
+  pBox(X, .25, Z, 0, 13, .35, 13, grey[0], grey[1], grey[2]);
+  pBox(X, .46, Z, 0, 12, .1, 12, .3, .34, .38, -2);
+  for (let k = -2; k <= 2; k++) { pBox(X, .5, Z + k * 2.6, 0, 11, .03, .3, .85, .7, .12, .25); }    // bandes jaunes/noires
+  for (let k = 0; k < 24; k++) { const a = k / 24 * 6.28; pBox(X + Math.cos(a) * 12, .7, Z + Math.sin(a) * 12, 0, .1, .7, .1, .75, .75, .78); } // garde-corps
+  // trappe/sas central lumineux + anneau
+  pBox(X, .7, Z, 0, 2.2, .4, 2.2, .18, .2, .24); pBox(X, 1, Z, 0, 1.7, .14, 1.7, .1, .55, .75, .7);
+  for (let k = 0; k < 10; k++) { const a = k / 10 * 6.28; pBox(X + Math.cos(a) * 3.4, .75, Z + Math.sin(a) * 3.4, 0, .14, .6, .14, .95, .75, .1, .6); }
+  // TOUR BALISE, bien visible de loin
+  const tz = Z - 4;
+  for (const s of [-1, 1]) for (const s2 of [-1, 1]) pBox(X + s * 1.6, 5, tz + s2 * 1.6, 0, .22, 10, .22, dk[0], dk[1], dk[2]);
+  for (let k = 1; k < 5; k++) pBox(X, k * 2.2, tz, 0, 3.4, .12, 3.4, dk[0], dk[1], dk[2]);            // entretoises
+  pBox(X, 10.4, tz, 0, 2.4, 1.6, 2.4, grey[0], grey[1], grey[2]);                                    // cabine de contrôle au sommet
+  pBox(X, 10.6, tz + 1.3, 0, 1.8, .9, .08, .3, .7, .95, .8);                                         // vitre
+  pBox(X, 12.4, tz, 0, .12, 2.2, .12, dk[0], dk[1], dk[2]);
+  pSph(X, 13.7, tz, 0, .5, .5, .5, [1, .3, .2], 2);                                                  // feu rouge clignotant (statique, lumineux)
+  // radar tournant (statique)
+  pBox(X + 3, 11, tz, 0, .1, 2, .1, dk[0], dk[1], dk[2]); pBox(X + 3, 12.6, tz, .5, 1.6, .9, .12, .6, .65, .7);
+  // trois gros sous-marins émergés amarrés
+  for (let n = 0; n < 3; n++) {
+    const sx = X + 9 + n * 0.5, szz = Z + 6 + n * 7 - 7;
+    for (let k = -1; k <= 1; k++) pSph(sx + k * 9, .5, szz, 0, 5.2, 2.4, 2.4, sub);
+    pSph(sx + 13, .5, szz, 0, 3, 1.6, 1.8, sub);                                                     // proue
+    pBox(sx, 2.7, szz, 0, 1.6, 1.8, 2.8, sub[0] * 1.15, sub[1] * 1.15, sub[2] * 1.15);               // kiosque
+    pBox(sx, 4.1, szz, 0, .12, 1.4, .12, .3, .3, .32); pBox(sx + .5, 4.7, szz, 0, .6, .08, .35, .3, .3, .32);
+    pBox(sx, 3, szz + 1.5, 0, .7, .35, .05, .3, .7, .9, .8);
+    pSph(sx, 2.9, szz, 0, .18, .18, .18, [.3, 1, .7], 1.2);
+  }
+  // gros fanal de la plateforme
+  pSph(X, 1.4, Z, 0, .22, .22, .22, [.3, 1, .7], 1.6);
 }
 
 /* =====================================================================
@@ -187,8 +204,8 @@ function buildSubStation() {
    ===================================================================== */
 function buildSubBase(I, v, room, box, deco, npc, lamps) {
   const metal = [.32, .36, .4], wall = [.26, .3, .34], ceil = [.4, .45, .5], water = [.1, .35, .55];
-  room(46, 32, 7, metal, wall, ceil, -3, -2);
-  lamps([-14, -4, 6, 14], [-8, 0, 8], 7);
+  room(64, 44, 8, metal, wall, ceil, -3, -2);
+  lamps([-22, -11, 0, 11, 22], [-13, 0, 13], 8);
   // bassin d'eau central (le sous-marin y est amarré)
   deco(() => {
     pBox(0, .02, 6, 0, 30, .04, 14, water[0], water[1], water[2], .3);
@@ -202,8 +219,8 @@ function buildSubBase(I, v, room, box, deco, npc, lamps) {
     pBox(0, 2.9, 9.1, 0, .5, .3, .05, .3, .7, .9, .7);
   });
   // hublots donnant sur l'océan (bleus, lumineux)
-  for (const x of [-20, -10, 10, 20]) deco(() => { pBox(x, 3.5, -15.7, 0, 2.4, 2, .1, water[0], water[1], water[2] + .1, .5);
-    for (let k = 0; k < 3; k++) pBox(x + Math.sin(G.t + k) * .6, 3.5 + Math.cos(G.t * .7 + k) * .8, -15.5, 0, .12, .12, .05, .6, .9, 1, .8); });
+  for (const x of [-26, -13, 13, 26]) deco(() => { pBox(x, 4, -21.7, 0, 3, 2.6, .1, water[0], water[1], water[2] + .1, .5);
+    for (let k = 0; k < 3; k++) pBox(x + Math.sin(G.t + k) * .7, 4 + Math.cos(G.t * .7 + k) * .9, -21.5, 0, .14, .14, .05, .6, .9, 1, .8); });
   // consoles de contrôle
   for (const [cx, cz] of [[-16, -9], [-8, -9], [16, -9]]) { box(cx, cz, 2.4, 1, 1.1, [.2, .22, .26]); deco(() => { for (let k = 0; k < 4; k++) pBox(cx - .9 + k * .6, 1.3, cz, -.5, .22, .14, .3, k % 2 ? .2 : .9, .9, .3, .6); }); }
   // casiers & caisses
@@ -466,4 +483,24 @@ function drawButterfly(a) {
   const F = mkF(a.x, a.y, a.z, a.yaw, 0, 0), c1 = a.col, c2 = [1, .85, .2], flap = Math.abs(Math.sin(a.ph)) * .9 + .1;
   pL(F, 0, 0, 0, .02, .02, .1, .1, .1, .1);
   for (const sd of [-1, 1]) { const wF = mkF(a.x, a.y, a.z, a.yaw, 0, sd * flap); pL(wF, sd * .12, 0, .04, .12, .01, .1, c1[0], c1[1], c1[2], .4); pL(wF, sd * .1, 0, -.08, .09, .01, .07, c2[0], c2[1], c2[2], .4); }
+}
+
+/* ---------- repères carte/radar : navire de guerre + base sous-marine ---------- */
+function wildBlips(out) {
+  try {
+    out.push({ x: NAVY.x, z: NAVY.z, t: "🚢", col: [.62, .68, .74], name: "Navire de guerre (documents secrets)", edge: true });
+    out.push({ x: SUBB.x, z: SUBB.z, dot: "#3fd0ff", edge: true, big: true });
+  } catch (e) { }
+}
+function wildMap(c) {
+  try {
+    // navire de guerre (coque grise + proue pointue + îlot)
+    c.fillStyle = "#565c62"; c.fillRect(NAVY.x - NAVY.hullW / 2, NAVY.z - NAVY.hullL / 2, NAVY.hullW, NAVY.hullL);
+    c.beginPath(); c.moveTo(NAVY.x - NAVY.hullW / 2, NAVY.z + NAVY.hullL / 2); c.lineTo(NAVY.x, NAVY.z + NAVY.hullL / 2 + 16); c.lineTo(NAVY.x + NAVY.hullW / 2, NAVY.z + NAVY.hullL / 2); c.fill();
+    c.fillStyle = "#8b9298"; c.fillRect(NAVY.x - 5, NAVY.bridgeZ - 10, 10, 20);
+    // base sous-marine (grande plateforme + 3 sous-marins)
+    c.fillStyle = "#35657d"; c.fillRect(SUBB.x - 13, SUBB.z - 13, 26, 26);
+    c.fillStyle = "#1f2429"; for (let n = 0; n < 3; n++) c.fillRect(SUBB.x + 3, SUBB.z - 8 + n * 7 - 6, 24, 4.2);
+    c.fillStyle = "#2ee6b0"; c.fillRect(SUBB.x - 1.4, SUBB.z - 1.4, 2.8, 2.8);
+  } catch (e) { }
 }

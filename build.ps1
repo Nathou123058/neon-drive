@@ -29,6 +29,7 @@ foreach ($f in "index.html", "LivelyInfo.json", "LivelyProperties.json", "thumbn
     $res += "/resource:$root\saisons\$f,saisons.$f"
 }
 foreach ($f in Get-ChildItem "$root\wallpaper\game-*.js") { $res += "/resource:$($f.FullName),wall.$($f.Name)" }   # le jeu 3D
+$res += "/resource:$root\wallpaper\mqtt.min.js,wall.mqtt.min.js"   # librairie réseau (multijoueur)
 & $csc @common /platform:anycpu "/out:$dist\NeonDrive-Setup.exe" $res "$root\setup\NeonDriveSetup.cs" "$root\setup\AssemblyInfo.cs"
 if ($LASTEXITCODE) { throw "Echec de la compilation de l'installateur" }
 
