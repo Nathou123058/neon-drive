@@ -12,7 +12,10 @@
 /* ---------- constantes de la zone navale (au large, au-delà de la plage) ---------- */
 const NAVY = { x: 250, z: 1180, deckY: 3.0, hullW: 26, hullL: 120, bridgeZ: 1162 };
 const SUBB = { x: -190, z: 1110 };
-let WILDSHIPUNITS = [];
+const CARR = { x: -40, z: 1250, deckY: 4.0, hullW: 38, hullL: 150, islandZ: 1240 };     // porte-bombe nucléaire
+const NZONE = { x0: -345, x1: 430, z0: 1080, z1: 1335 };                                 // zone militaire navale interdite
+function inNavyZone(x, z) { return x > NZONE.x0 && x < NZONE.x1 && z > NZONE.z0 && z < NZONE.z1; }
+let WILDSHIPUNITS = [], WILDNAVY = { snipers: [], subs: [], spawned: false };
 
 /* ---------- petits utilitaires ---------- */
 function wR(a, b) { return a + Math.random() * (b - a); }
@@ -63,6 +66,8 @@ function decorateWild(r) {
 
     // ---- NAVIRE DE GUERRE au large ----
     buildWarship();
+    // ---- PORTE-BOMBE NUCLÉAIRE ----
+    buildCarrier();
     // ---- BASE SOUS-MARINE : bouée/sas + sous-marin émergé ----
     buildSubStation();
     // enregistrer la base sous-marine comme lieu visitable
@@ -164,6 +169,42 @@ function buildWarship() {
   // plateforme d'abordage (tribord, au ras de l'eau) — repère visuel
   pBox(X + W / 2 + 1.2, .2, Z, 0, 1.4, .25, 6, .45, .45, .48);
   pBox(X + W / 2 + 1.2, .5, Z - 3, 0, .05, .6, .05, .9, .8, .1, .8);
+}
+function buildCarrier() {
+  const X = CARR.x, Z = CARR.z, L = CARR.hullL, W = CARR.hullW, D = CARR.deckY, hull = [.26, .29, .32], grey = [.5, .54, .58], dk = [.2, .22, .25], deck = [.28, .3, .29];
+  if (WORLD && WORLD.specials) {
+    WORLD.specials.push({ x: X, z: Z, w: W, d: L, h: D });                               // pont d'envol marchable
+    WORLD.specials.push({ x: X + W / 2 - 3, z: CARR.islandZ, w: 6, d: 26, h: D + 9 });    // îlot tribord
+  }
+  // coque
+  for (const s of [-1, 1]) pBox(X + s * W / 2, D / 2 - .4, Z, 0, .6, D + 1.6, L, hull[0], hull[1], hull[2]);
+  pBox(X, D / 2 - .4, Z - L / 2, 0, W, D + 1.6, .6, hull[0], hull[1], hull[2]);
+  for (let k = 0; k < 6; k++) { const t = k / 6; pBox(X, D / 2 - .4, Z + L / 2 + k * 2.2, 0, W / 2 * (1 - t) + .4, D + 1.6, 1.4, hull[0], hull[1], hull[2]); } // proue
+  // pont d'envol
+  pBox(X, D + .04, Z, 0, W - 1, .1, L - 2, deck[0], deck[1], deck[2], -2);
+  for (let k = -7; k <= 7; k++) pBox(X - 2, D + .08, Z + k * 8, 0, .4, .02, 3, .95, .9, .2, .4);      // ligne centrale pointillée
+  pBox(X, D + .09, Z + L / 2 - 20, 0, 7, .02, 7, .9, .85, .2, .3);                                    // cercle d'appontage
+  // îlot tribord (passerelle, mât, radar)
+  const ix = X + W / 2 - 3;
+  for (let f = 0; f < 4; f++) pBox(ix, D + .9 + f * 1.9, CARR.islandZ, 0, 2.6 - f * .3, .95, 12 - f * 1.5, grey[0], grey[1], grey[2]);
+  pBox(ix, D + 6, CARR.islandZ + 4, 0, 2, .7, .3, .25, .6, .8, .8);
+  pBox(ix, D + 10, CARR.islandZ, 0, .18, 4, .18, dk[0], dk[1], dk[2]); pBox(ix, D + 13, CARR.islandZ, 0, 1.6, .5, .2, .55, .6, .65);
+  pSph(ix, D + 9, CARR.islandZ, 0, .4, .4, .4, [1, .3, .2], 2);
+  // avions de chasse parqués sur le pont
+  for (const [ax, az] of [[-6, -40], [6, -40], [-9, -10], [9, -10], [-5, 25]]) {
+    pBox(X + ax, D + .6, Z + az, az > 0 ? .3 : 0, 1.1, .5, 3.2, grey[0], grey[1], grey[2]);           // fuselage
+    pBox(X + ax, D + .55, Z + az, az > 0 ? .3 : 0, 4, .1, 1.1, grey[0] * .9, grey[1] * .9, grey[2] * .9); // ailes
+    pBox(X + ax, D + .9, Z + az - 1.1, 0, .1, .6, .5, dk[0], dk[1], dk[2]);                            // dérive
+  }
+  // LA BOMBE NUCLÉAIRE sur un chariot (avant du pont) — non armable (décor + objectif)
+  const nz = Z + L / 2 - 36;
+  pBox(X, D + .5, nz, 0, 2, .5, 6, .3, .3, .32);                                                      // chariot
+  for (let k = -2; k <= 2; k++) pSph(X, D + 1.6, nz + k * 1.4, 0, 1.1, 1.1, 1.4, [.85, .82, .3]);     // ogive (corps jaune)
+  pSph(X, D + 1.6, nz + 3.4, 0, .7, .7, 1, [.8, .2, .15]);                                            // pointe rouge
+  for (const s of [-1, 1]) pBox(X + s * .9, D + 1.6, nz - 3, 0, .06, .9, .9, .2, .2, .22);            // ailerons
+  pBox(X, D + 2.9, nz, 0, 1.3, .12, 1.3, .1, .9, .2, .6); pBox(X, D + 3.1, nz, 0, .5, .14, .5, .9, .85, .1, 1); // symbole radioactif stylisé
+  // bastingages
+  for (const s of [-1, 1]) for (let k = -7; k <= 7; k++) pBox(X + s * (W / 2 - .4), D + .5, Z + k * 9, 0, .05, .5, .05, .7, .7, .72);
 }
 function buildSubStation() {
   const X = SUBB.x, Z = SUBB.z, sub = [.18, .22, .2], grey = [.45, .5, .52], dk = [.22, .25, .28];
@@ -310,7 +351,35 @@ function wildUpdate(dt) {
 
     // zone navale : fait apparaître des matelots sur le pont quand on est à bord
     updateWarshipGuards(dt, p);
+    // ---- ZONE MILITAIRE NAVALE INTERDITE (comme la base terrestre) ----
+    const nz = inNavyZone(p[0], p[2]);
+    if (nz && !G.inNavy) {
+      G.navyT = 0;
+      if (typeof setWanted === "function") setWanted(Math.max(GS.wanted || 0, 3));
+      if (typeof bigMsg === "function") bigMsg("ZONE MILITAIRE NAVALE · INTERDITE");
+      try { sfx("zap"); } catch (e) { }
+      toast("Base navale militaire : snipers et vedettes ! Chaque minute dedans = +1 étoile. Repars vite… ou vole leurs secrets.", "#ff5a6a");
+    }
+    G.inNavy = nz;
+    if (nz && GS.wanted < 6) { G.navyT = (G.navyT || 0) + dt; if (G.navyT >= 60) { G.navyT -= 60; if (typeof setWanted === "function") setWanted((GS.wanted || 0) + 1); } }
+    navyDefense(dt, p, nz);
   } catch (e) { }
+}
+function navyDefense(dt, p, nz) {
+  // sous-marins PILOTABLES amarrés près de la plateforme (spawn une seule fois quand on approche)
+  if (!WILDNAVY.spawned && Math.abs(p[0] - SUBB.x) < 700 && Math.abs(p[2] - SUBB.z) < 700 && typeof newVeh === "function") {
+    WILDNAVY.spawned = true;
+    try { for (const [ox, oz] of [[-7, 12], [7, 16], [20, 9]]) { const v = newVeh("sub", SUBB.x + ox, SUBB.z + oz, Math.PI, { paint: [.16, .2, .19] }); v.navy = true; WILDNAVY.subs.push(v); } } catch (e) { }
+  }
+  // SNIPERS stationnés : apparaissent à l'approche, disparaissent quand on s'éloigne
+  const near = nz || Math.abs(p[0] - NAVY.x) < 300 || Math.abs(p[0] - CARR.x) < 300;
+  const nearZ = Math.abs(p[2] - 1200) < 320;
+  if (near && nearZ && !WILDNAVY.snipers.length && typeof newUnit === "function") {
+    const posts = [[NAVY.x, NAVY.z + 34], [NAVY.x, NAVY.z - 22], [CARR.x - 12, CARR.z], [CARR.x + 14, CARR.z - 14], [CARR.x, CARR.z + 40], [SUBB.x, SUBB.z - 6], [SUBB.x + 6, SUBB.z + 4]];
+    for (const [sx, sz] of posts) { try { const u = newUnit("sniper", sx, sz, "post"); Object.assign(u, { home: true, homeMode: "post", world: "real", navy: true }); WILDNAVY.snipers.push(u); } catch (e) { } }
+  }
+  if ((!near || !nearZ) && WILDNAVY.snipers.length) { for (const u of WILDNAVY.snipers) { const i = UNITS.indexOf(u); if (i >= 0) UNITS.splice(i, 1); } WILDNAVY.snipers = []; }
+  void dt;
 }
 
 function updateAnimal(a, dt, p) {
@@ -391,6 +460,12 @@ function wildOffers(offer, p) {
       // redescendre
       if (p[0] > NAVY.x + NAVY.hullW / 2 - 4) offer("Descendre du navire (à l'eau)", leaveWarship, 1.5);
     }
+    // porte-bombe nucléaire
+    if (!onCarrier(p) && Math.hypot(p[0] - (CARR.x - CARR.hullW / 2 - 2), p[2] - CARR.z) < 9) offer("⚓ Monter sur le porte-bombe nucléaire", boardCarrier, 1.2);
+    if (onCarrier(p)) {
+      if (Math.hypot(p[0] - CARR.x, p[2] - (CARR.z + CARR.hullL / 2 - 36)) < 7) offer("☢ Voler les codes de la bombe nucléaire", stealNukeCodes, .8);
+      if (p[0] < CARR.x - CARR.hullW / 2 + 4) offer("Descendre du porte-avions (à l'eau)", leaveCarrier, 1.5);
+    }
     // base sous-marine
     if (Math.hypot(p[0] - SUBB.x, p[2] - SUBB.z) < 6) offer("🌊 Plonger dans la base sous-marine", enterSubBase, 1);
     // adopter un chien errant
@@ -408,6 +483,16 @@ function stealWarshipDocs() {
   GS.navy.shipDay = GS.day; money(6000); if (typeof addXP === "function") addXP(600);
   bigMsg("DOCUMENTS VOLÉS · ALERTE MAXIMALE"); toast("La marine riposte ! Fuis le navire. +6 000 $", "#ff5a5a");
   try { alarmSound(); } catch (e) { } if (typeof setWanted === "function") setWanted(Math.max(GS.wanted || 0, 6));
+}
+function onCarrier(p) { return Math.abs(p[0] - CARR.x) < CARR.hullW / 2 + 1 && Math.abs(p[2] - CARR.z) < CARR.hullL / 2 + 1 && PL.y > CARR.deckY - 1; }
+function boardCarrier() { Object.assign(PL, { x: CARR.x, y: CARR.deckY + .15, z: CARR.z, vx: 0, vy: 0, vz: 0, swim: false }); try { sfx("land"); } catch (e) { } toast("Sur le pont du porte-bombe nucléaire. La bombe est à l'avant…", "#cfe"); }
+function leaveCarrier() { Object.assign(PL, { x: CARR.x - CARR.hullW / 2 - 4, y: 0, z: CARR.z, vx: 0, vy: 0, vz: 0 }); toast("Tu plonges du bord."); }
+function stealNukeCodes() {
+  if (!GS.navy) GS.navy = {};
+  if (GS.navy.nukeDay === GS.day) { toast("Codes déjà copiés aujourd'hui."); return; }
+  GS.navy.nukeDay = GS.day; money(12000); if (typeof addXP === "function") addXP(1200);
+  bigMsg("CODES NUCLÉAIRES VOLÉS · ★★★★★★"); toast("Toute l'armée te traque ! Fuis le porte-avions. +12 000 $", "#ff3030");
+  try { alarmSound(); } catch (e) { } if (typeof setWanted === "function") setWanted(6);
 }
 function enterSubBase() {
   const v = WORLD && WORLD.venues && WORLD.venues.find(x => x.kind === "subbase");
@@ -485,10 +570,29 @@ function drawButterfly(a) {
   for (const sd of [-1, 1]) { const wF = mkF(a.x, a.y, a.z, a.yaw, 0, sd * flap); pL(wF, sd * .12, 0, .04, .12, .01, .1, c1[0], c1[1], c1[2], .4); pL(wF, sd * .1, 0, -.08, .09, .01, .07, c2[0], c2[1], c2[2], .4); }
 }
 
+/* ---------- sous-marin pilotable (type "sub", dessiné dans le repère du véhicule) ---------- */
+function drawSub(v, F, pc) {
+  const L = v.T.len, Wd = v.T.w, hull = pc, dk = [pc[0] * .6, pc[1] * .6, pc[2] * .65];
+  pL(F, 0, .5, 0, Wd, .95, L * .78, hull[0], hull[1], hull[2], -9);                 // corps
+  pL(F, 0, .5, L * .42, Wd * .6, .7, L * .16, hull[0], hull[1], hull[2], -9);        // proue
+  pL(F, 0, .5, -L * .42, Wd * .55, .65, L * .16, hull[0], hull[1], hull[2], -9);     // poupe
+  pL(F, 0, 1.0, 0, Wd * .55, .08, L * .66, dk[0], dk[1], dk[2]);                     // pont
+  pL(F, 0, 1.7, -.4, Wd * .5, 1.3, L * .14, hull[0] * 1.1, hull[1] * 1.1, hull[2] * 1.15); // kiosque
+  pL(F, 0, 1.75, -.4 + L * .06, Wd * .4, .35, .05, .3, .7, .9);                      // vitres
+  pL(F, 0, 2.7, -.4, .07, .9, .07, dk[0], dk[1], dk[2]);                             // périscope
+  pL(F, .25, 2.5, -.4, .05, .6, .05, dk[0], dk[1], dk[2]);                           // antenne
+  for (const s of [-1, 1]) pL(F, s * (Wd * .5 + .1), 1.0, .3, .5, .07, .5, dk[0], dk[1], dk[2]); // barres de plongée
+  pL(F, 0, 1.1, -L * .46, .08, 1.1, .6, dk[0], dk[1], dk[2]);                        // dérive arrière
+  pL(F, 0, .5, -L * .5, .5, .5, .1, .6, .6, .62, -2);                                // hélice
+  if (v === PL.veh || v.driver) pLC(F, 0, 2.15, -.4, .22, .25, .22, (v.driver || GS.look).skin);
+}
+
 /* ---------- repères carte/radar : navire de guerre + base sous-marine ---------- */
 function wildBlips(out) {
   try {
-    out.push({ x: NAVY.x, z: NAVY.z, t: "🚢", col: [.62, .68, .74], name: "Navire de guerre (documents secrets)", edge: true });
+    out.push({ x: (NZONE.x0 + NZONE.x1) / 2, z: (NZONE.z0 + NZONE.z1) / 2, t: "✪", col: [1, .3, .2], name: "BASE NAVALE MILITAIRE (zone interdite)", edge: true });
+    out.push({ x: NAVY.x, z: NAVY.z, t: "🚢", col: [.62, .68, .74], name: "Navire de guerre", edge: true });
+    out.push({ x: CARR.x, z: CARR.z, t: "☢", col: [1, .85, .2], name: "Porte-bombe nucléaire", edge: true });
     out.push({ x: SUBB.x, z: SUBB.z, dot: "#3fd0ff", edge: true, big: true });
   } catch (e) { }
 }
@@ -502,5 +606,10 @@ function wildMap(c) {
     c.fillStyle = "#35657d"; c.fillRect(SUBB.x - 13, SUBB.z - 13, 26, 26);
     c.fillStyle = "#1f2429"; for (let n = 0; n < 3; n++) c.fillRect(SUBB.x + 3, SUBB.z - 8 + n * 7 - 6, 24, 4.2);
     c.fillStyle = "#2ee6b0"; c.fillRect(SUBB.x - 1.4, SUBB.z - 1.4, 2.8, 2.8);
+    // porte-bombe nucléaire (grand pont gris + proue)
+    c.fillStyle = "#484d52"; c.fillRect(CARR.x - CARR.hullW / 2, CARR.z - CARR.hullL / 2, CARR.hullW, CARR.hullL);
+    c.beginPath(); c.moveTo(CARR.x - CARR.hullW / 2, CARR.z + CARR.hullL / 2); c.lineTo(CARR.x, CARR.z + CARR.hullL / 2 + 18); c.lineTo(CARR.x + CARR.hullW / 2, CARR.z + CARR.hullL / 2); c.fill();
+    // contour de la zone interdite
+    c.strokeStyle = "rgba(255,60,40,.8)"; c.lineWidth = 5; c.strokeRect(NZONE.x0, NZONE.z0, NZONE.x1 - NZONE.x0, NZONE.z1 - NZONE.z0);
   } catch (e) { }
 }

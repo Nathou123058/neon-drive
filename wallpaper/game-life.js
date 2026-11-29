@@ -127,12 +127,13 @@ function buildHome(I, v, room, box, deco, npc, lamps, sofa, bed, tv, plant, r) {
   if (rich) for (const [x, z] of [[-9, 6], [9, 6], [0, -6]]) { const u = newUnit("guard", x, z, "idle"); u.world = "inside"; u.home = true; u.homeMode = "idle"; }
   const loot = rich ? [[-10.5, 3, "Coffre-fort mural"], [10, -1, "Bijoux de la chambre"], [4, 2.6, "Tiroirs de la cuisine"], [-2, -7, "Collection de montres"]]
     : [[-6.2, 1.2, "Fouiller l'armoire"], [4.4, -1.2, "Fouiller la table de nuit"], [5, 1.6, "Fouiller la cuisine"]];
-  loot.forEach(([x, z, name], k) => I.stations.push({ x, z, label: () => GS.burgled && GS.burgled[v.id + k] === GS.day ? name + " (déjà vidé)" : name + " (cambrioler)", act: () => burgleStart(v, k, name) }));
+  loot.forEach(([x, z, name], k) => I.stations.push({ x, z, label: () => burgledEmpty(v.id + k) ? name + " (déjà vidé — se remplira dans " + (2 - (GS.day - GS.burgled[v.id + k])) + " j)" : name + " (cambrioler)", act: () => burgleStart(v, k, name) }));
   if (v.sale) I.stations.push({ x: 0, z: I.d / 2 - 3, label: "Acheter cette " + (rich ? "villa" : "maison") + " — " + fmt(v.price), act: () => buy(v.price, () => { GS.homes = GS.homes || {}; GS.homes[v.id] = 1; addXP(rich ? 3000 : 800); bigMsg("CHEZ TOI !"); toast("Elle est à toi : lit pour sauvegarder, garde-robe, et un PC pour commander à domicile", "#7dff7a"); exitInterior(); }) });
 }
+function burgledEmpty(key) { return !!(GS.burgled && GS.burgled[key] != null && GS.day - GS.burgled[key] < 2); }   // les maisons cambriolées se regarnissent au bout de 2 jours
 function burgleStart(v, k, name) {
   GS.burgled = GS.burgled || {};
-  if (GS.burgled[v.id + k] === GS.day) { toast("Il n'y a plus rien ici"); return; }
+  if (burgledEmpty(v.id + k)) { toast("Déjà vidé : reviens dans quelques jours, ça se regarnit tout seul."); return; }
   if (ROB && ROB.kind === "house" && ROB.k != null) return;
   if (!ROB || ROB.kind !== "house") ROB = { kind: "house", v, t: 0, alarm: false, alarmT: 0, got: 0 };
   Object.assign(ROB, { k, name, kt: 0 }); sfx("click");

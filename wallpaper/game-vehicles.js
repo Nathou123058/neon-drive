@@ -30,7 +30,8 @@ const VT = {
   flameJeep: { name: "Jeep lance-flammes", len: 4.3, w: 1.95, h: 1.9, maxV: 45, acc: 8, grip: 9.5, mass: 1.7, price: 0, noCock: true },
   swatRam: { name: "SWAT bélier", len: 5.2, w: 2.1, h: 1.9, maxV: 55, acc: 9, grip: 10, mass: 2.6, price: 0, noCock: true },
   policeQuad: { name: "Quad de police", len: 2.1, w: 1.25, h: 1.2, maxV: 40, acc: 9, grip: 10, mass: .5, price: 0, noCock: true },
-  gunboat: { name: "Vedette de police", len: 11, w: 3.4, h: 2.6, maxV: 30, acc: 6, grip: 2, mass: 8, price: 0, boat: true, noCock: true }
+  gunboat: { name: "Vedette de police", len: 11, w: 3.4, h: 2.6, maxV: 30, acc: 6, grip: 2, mass: 8, price: 0, boat: true, noCock: true },
+  sub: { name: "Sous-marin de chasse", len: 13, w: 3.3, h: 2.4, maxV: 22, acc: 4.5, grip: 2, mass: 14, price: 0, boat: true, noCock: true }
 };
 const PAINTS = [[.85, .85, .86], [.07, .07, .08], [.55, .57, .6], [.62, .07, .07], [.1, .2, .5], [.8, .66, .18], [.2, .35, .25], [.45, .3, .2], [.9, .9, .92]];
 const DIRX = [1, 0, -1, 0], DIRZ = [0, 1, 0, -1], LANE = 2.4;
@@ -328,6 +329,7 @@ function drawVehicle(v, lod = 0) {
   const rev = v.speed < -.5;
   if (lod >= 2) { pL(F, 0, .55, 0, Wd, .62, L, pc[0], pc[1], pc[2], PE); pL(F, 0, Hh * .8, L * .05, Wd * .86, Hh * .35, L * .45, .06, .07, .08); return; }
   if (T.bike) { drawBike(v, F, pc, hl, lod); return; }
+  if (v.type === "sub" && typeof drawSub === "function") { drawSub(v, F, pc); return; }
   if (T.boat) { drawBoat(v, F, pc); return; }
   if (v.type === "milJeep" || v.type === "flameJeep") { drawMilJeep(v, F, pc, lod); return; }
   if (v.type === "swatRam") { drawRam(v, F, pc, lod); return; }
