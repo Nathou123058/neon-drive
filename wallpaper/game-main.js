@@ -242,7 +242,7 @@ function update(dt) {
     updateVehicles(dt); updateNPCs(dt); updateWanted(dt); unitsUpdate(dt); updateMission(dt); updateCollect(dt);
   } else if (G.world === "sim") { simTraffic(dt, false); fighters(dt, false); updateCollect(dt); simUpdate(dt); if (G.frame === 8) G.snapNext = true; }
   else if (G.world === "inside") unitsUpdate(dt);
-  robUpdate(dt); chaosUpdate(dt); lifeUpdate(dt); gearUpdate(dt); questUpdate(dt); questTick2(dt); orderUpdate(dt); if (typeof wildUpdate === "function") wildUpdate(dt);
+  robUpdate(dt); chaosUpdate(dt); lifeUpdate(dt); gearUpdate(dt); questUpdate(dt); questTick2(dt); orderUpdate(dt); if (typeof wildUpdate === "function") wildUpdate(dt); if (typeof mpUpdate === "function") mpUpdate(dt);
   sanitize();
   weatherUpdate(dt); healthUpdate(dt); gpsUpdate(); weaponsUpdate(dt);
   const hr = Math.floor(GS.tod); if (G.lastHour !== hr) { if (G.lastHour != null) stocksHour(); G.lastHour = hr; }
@@ -355,7 +355,7 @@ function clockStr() { const h = Math.floor(GS.tod), m = Math.floor((GS.tod - h) 
 function setTxt(el, k, v) { if (HUD.last[k] !== v) { HUD.last[k] = v; el.innerHTML = v; } }
 function hud(dt, cam) {
   setTxt(HUD.money, "m", GS.money.toLocaleString("fr-FR") + " $");
-  const ar = GS.armor || 0; HUD.ar.style.display = ar > 0 && G.world === "real" ? "block" : "none"; HUD.ar.firstChild.style.width = Math.min(100, ar > 100 ? ar / 2 : ar) + "%"; gearHud(); if (typeof simHud === "function") simHud();
+  const ar = GS.armor || 0; HUD.ar.style.display = ar > 0 && G.world === "real" ? "block" : "none"; HUD.ar.firstChild.style.width = Math.min(100, ar > 100 ? ar / 2 : ar) + "%"; gearHud(); if (typeof simHud === "function") simHud(); if (typeof mpHud === "function") mpHud();
   const cw = curW(), clip = W8.clip[GS.cur] == null ? Math.min(cw.mag || 0, ammoOf(GS.cur)) : W8.clip[GS.cur];
   setTxt(HUD.wep, "w", PL.mode === "foot" && (G.world === "real" || armedInside()) && GS.cur !== "fist" ? cw.name + (cw.melee ? "" : cw.throw ? "  ×" + ammoOf(GS.cur) : "  " + (W8.reload > 0 ? "recharge…" : clip + " | " + Math.max(0, ammoOf(GS.cur) - clip))) : "");
   const hp = GS.hp == null ? 100 : GS.hp; HUD.hp.firstChild.style.width = hp + "%"; HUD.hp.className = hp < 35 ? "low" : ""; HUD.hp.style.display = G.world === "real" ? "block" : "none";
@@ -403,6 +403,7 @@ function hudLabels(cam) {
     for (const n of NPCS) if (n.sayT > 0 && n.say && Math.abs(n.x - p[0]) < 45 && Math.abs(n.z - p[2]) < 45) list.push({ x: n.x, y: 2.25, z: n.z, t: n.say, c: "gB" });
     if (MIS && MIS.kind !== "race") list.push({ x: MIS.kind === "taxi" && !MIS.dest ? MIS.fare.x : MIS.tx, y: 6, z: MIS.kind === "taxi" && !MIS.dest ? MIS.fare.z : MIS.tz, t: Math.round(Math.hypot((MIS.tx || 0) - p[0], (MIS.tz || 0) - p[2])) + " m", c: "gL", col: [1, .85, .2] });
   } else if (G.world === "inside" && INT) for (const s of INT.stations) list.push({ x: s.x, y: 2.2, z: s.z, t: lbl(s.label), c: "gL", col: [1, .85, .2] });
+  if (typeof mpLabels === "function") mpLabels(list, p);
   let n = 0;
   for (const L of list) {
     const q = project(cam, L.x, L.y, L.z); if (!q || q[0] < -50 || q[0] > W + 50 || q[1] < 0 || q[1] > H) continue;

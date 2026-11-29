@@ -16,6 +16,7 @@ const APPS = [
   { id: "msg", n: "Messages", i: "💬", c: "#36b34a", act: () => msgApp() },
   { id: "fin", n: "Finances", i: "💼", c: "#5d6b7a", act: () => { statsMenu(); phonify(); } },
   { id: "radio", n: "Radio", i: "📻", c: "#c43a6a", act: () => radioApp() },
+  { id: "mp", n: "Multijoueur", i: "🎮", c: "#00a3c4", act: () => { if (typeof mpApp === "function") mpApp(); } },
   { id: "save", n: "Sauvegarde", i: "💾", c: "#444c58", act: () => { saveGame(); toast("Partie sauvegardée"); sfx("chime"); } },
   { id: "close", n: "Ranger", i: "⏻", c: "#2b2f36", act: () => closeMenu() }
 ];
