@@ -1210,7 +1210,7 @@ namespace NeonArsenal
     // mise Ã  jour (il ferme et efface l'ancienne version, puis met la nouvelle).
     public static class Updater
     {
-        public const string Version = "2.4.3";
+        public const string Version = "2.5.0";
         const string Repo = "Nathou123058/neon-drive";
         static volatile string latest, notes = "", state = "";
         static string dismissed;
@@ -1357,5 +1357,6 @@ namespace NeonArsenal
         }
     }
 }
+
 
 

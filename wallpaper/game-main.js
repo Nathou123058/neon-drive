@@ -101,7 +101,7 @@ function context() {
     for (const v of VEHS) { if (v.world !== G.world) continue; const d = Math.hypot(v.x - PL.x, v.z - PL.z); if (d < v.T.len / 2 + 1.8 && Math.abs(v.y - PL.y) < 2.5) offer(v.T.heli && !v.rented && !GS.items.heli && !v.mil ? "Hélicoptère : louer ou acheter" : (v.ai && v.driver ? "Voler : " : "Monter : ") + v.T.name + (v.mine ? " (à toi)" : ""), () => v.T.heli && !v.rented && !GS.items.heli && !v.mil ? heliMenu(v) : enterVehicle(v), d + .5); }
     if (G.world === "real") for (const n of NPCS) { if (n.mode === "down" || n.mode === "ride" || n.mode === "gone" || ["fight","brawl","robber","mugged","stand","flee","hurt"].indexOf(n.mode) >= 0 || n.hostile) continue; const d = Math.hypot(n.x - PL.x, n.z - PL.z); if (d < 2.3) offer("Parler", () => talk(n), d + .8); }
   } else if (PL.mode === "car" && G.world !== "inside") { const nm = PL.veh.T.tank ? "du char" : PL.veh.T.jet ? "l'avion" : PL.veh.T.heli ? "l'hélicoptère" : PL.veh.T.boat ? "du bateau" : PL.veh.T.bike ? "de la moto" : "de la voiture"; offer(PL.veh.T.boat ? "Quitter le bateau" : (PL.veh.onGround || PL.veh.y < 1 ? "Sortir " : "Sauter ") + (nm.startsWith("l'") ? "de " + nm : nm), exitVehicle, 50); }
-  lifeOffers(offer, p); questOffers(offer, p);
+  lifeOffers(offer, p); questOffers(offer, p); if (typeof wildOffers === "function") wildOffers(offer, p);
   if (best) { G.prompt = best.label; if (kp("E")) { KP.E = false; best.act(); } }
 }
 const TALK = ["Belle journée, hein ?", "T'as vu l'écran géant sur la place ? On dirait une autre ville dedans…", "Fais gaffe, la police patrouille dans le coin.", "Le club NEBULA est ouvert toute la nuit !",
@@ -190,7 +190,7 @@ function buildScene(cam) {
   WORLD.chips.forEach((c, i) => { if (c.w !== G.world || GS.chips.indexOf(i) >= 0 || Math.abs(c.x - p[0]) > 300 || Math.abs(c.z - p[2]) > 300) return;
     const Fc = mkF(c.x, c.y + Math.sin(G.t * 2 + i) * .25, c.z, G.t * 2.5 + i, .785, 0); pL(Fc, 0, 0, 0, .8, .8, .8, 0, .95, 1, 1.8); pL(Fc, 0, 0, 0, .5, .5, .5, 1, 1, 1, 2); });
   if (G.world === "real") {
-    drawNPCs(cam); drawUnits(cam); drawLasers(); boomDraw(dt); lifeDraw(cam); questDraw(); orderDraw(cam); trafficLights(p); for (const v of VEHS) if (v.ai && v.ai.mode === "air") drawSearchlight(v);
+    drawNPCs(cam); drawUnits(cam); drawLasers(); boomDraw(dt); lifeDraw(cam); questDraw(); orderDraw(cam); if (typeof wildDraw === "function") wildDraw(cam); trafficLights(p); for (const v of VEHS) if (v.ai && v.ai.mode === "air") drawSearchlight(v);
     for (const m of MARKERS) if (!MIS && Math.abs(m.x - p[0]) < 200 && Math.abs(m.z - p[2]) < 200) drawMarker(m.x, 0, m.z, m.col, 1.4);
     for (const v of WORLD.venues) if (WALKIN.includes(v.kind) && Math.abs(v.door[0] - p[0]) < 120 && Math.abs(v.door[1] - p[2]) < 120) drawMarker(v.door[0], 0, v.door[1], v.kind === "prop" && GS.owned[v.id] ? [.3, 1, .5] : v.col, .7);
     for (const v of WORLD.venues) if ((v.kind === "garage" || v.kind === "wash" || v.kind === "repair") && Math.abs(v.drivePt[0] - p[0]) < 150 && Math.abs(v.drivePt[1] - p[2]) < 150) drawMarker(v.drivePt[0], 0, v.drivePt[1], v.col, 2);
@@ -242,7 +242,7 @@ function update(dt) {
     updateVehicles(dt); updateNPCs(dt); updateWanted(dt); unitsUpdate(dt); updateMission(dt); updateCollect(dt);
   } else if (G.world === "sim") { simTraffic(dt, false); fighters(dt, false); updateCollect(dt); simUpdate(dt); if (G.frame === 8) G.snapNext = true; }
   else if (G.world === "inside") unitsUpdate(dt);
-  robUpdate(dt); chaosUpdate(dt); lifeUpdate(dt); gearUpdate(dt); questUpdate(dt); questTick2(dt); orderUpdate(dt);
+  robUpdate(dt); chaosUpdate(dt); lifeUpdate(dt); gearUpdate(dt); questUpdate(dt); questTick2(dt); orderUpdate(dt); if (typeof wildUpdate === "function") wildUpdate(dt);
   sanitize();
   weatherUpdate(dt); healthUpdate(dt); gpsUpdate(); weaponsUpdate(dt);
   const hr = Math.floor(GS.tod); if (G.lastHour !== hr) { if (G.lastHour != null) stocksHour(); G.lastHour = hr; }

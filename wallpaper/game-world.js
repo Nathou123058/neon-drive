@@ -279,6 +279,7 @@ function decorate(r) {
   for (const key of ["13,13", "2,11"]) { const [i, j] = key.split(",").map(Number); chips.push({ w: "real", x: LN(i) + 50, y: 10, z: LN(j) + 50 }); }
   chips.push({ w: "real", x: 0, y: MON.y0 + MON.h + 5, z: 0 }, { w: "real", x: 560, y: 1.2, z: 820 });
   for (const p of [[TOWER.x, TOWER.h + 1.2, TOWER.z], [0, 220, -700], [-300, 1.2, -400], [400, 1.2, -900], [-700, 80, -300], [0, 1.2, -1500]]) chips.push({ w: "sim", x: p[0], y: p[1], z: p[2] });
+  if (typeof decorateWild === "function") decorateWild(r);   // vie sauvage, décors, zone militaire navale
 }
 // une maison : toit à deux pans (pignons pleins, débord, gouttières, faîtage, cheminée), porte, perron, allée, boîte aux lettres, haie, garage
 function house(h, lot, r) {

@@ -1,0 +1,469 @@
+/* =====================================================================
+   game-wild.js — vie sauvage, décors, ambiance & zone militaire navale
+   (chargé après game-sim.js, avant game-main.js)
+   - animaux qui se promènent : chiens, chats, pigeons, mouettes, papillons
+   - un chien errant à adopter : il te suit partout (sauvegardé)
+   - sons d'ambiance : oiseaux le jour, criquets/chouette la nuit, mouettes/ressac au bord de l'eau
+   - beaucoup plus de décors : jardinières, stands de marché, terrasses, abribus, etc.
+   - un NAVIRE DE GUERRE abordable au large + une BASE SOUS-MARINE à explorer
+   Tout est défensif (try/catch dans les boucles) pour ne jamais casser le jeu.
+   ===================================================================== */
+
+/* ---------- constantes de la zone navale (au large, au-delà de la plage) ---------- */
+const NAVY = { x: 250, z: 1180, deckY: 3.0, hullW: 26, hullL: 120, bridgeZ: 1162 };
+const SUBB = { x: -190, z: 1110 };
+let WILDSHIPUNITS = [];
+
+/* ---------- petits utilitaires ---------- */
+function wR(a, b) { return a + Math.random() * (b - a); }
+function wChance(p, dt) { return Math.random() < p * dt; }
+function wNearWater(x, z) { return Math.max(Math.abs(x), Math.abs(z)) > 760; }
+
+/* =====================================================================
+   1) DÉCORS STATIQUES (appelés une fois à la construction du monde)
+   ===================================================================== */
+function decorateWild(r) {
+  try {
+    wildReset();
+    const inPlaza = (x, z) => Math.abs(x) < 100 && Math.abs(z) < 100;
+    // jardinières fleuries le long de quelques avenues
+    for (let l = 0; l <= 16; l += 2) for (let k = 0; k < 16; k++) {
+      const along = -800 + 50 + k * 100 + 40, line = (l - 8) * 100;
+      for (const s of [-1, 1]) {
+        const x = line + s * 9.4, z = along;
+        if (inPlaza(x, z) || Math.abs(x) > 790 || Math.abs(z) > 790 || Math.hypot(x, z) < 150) continue;
+        if (r() < .5) planter(x, z, r);
+      }
+    }
+    // terrasses de café près de la place (tables + parasols)
+    for (const [cx, cz] of [[-120, 40], [120, 40], [-40, 130], [60, 130], [-130, -60], [130, -60]]) {
+      cafe(cx, cz, r);
+    }
+    // marché sur la place : stands colorés avec bâches rayées
+    const stallCols = [[.85, .2, .2], [.2, .5, .85], [.95, .7, .2], [.3, .7, .35], [.7, .3, .75]];
+    for (let k = 0; k < 8; k++) {
+      const a = k / 8 * 6.28, d = 74;
+      stall(Math.cos(a) * d, 45 + Math.sin(a) * d, a + Math.PI / 2, stallCols[k % stallCols.length]);
+    }
+    // bancs & bornes & bacs supplémentaires autour de la place
+    for (let k = 0; k < 10; k++) { const a = k / 10 * 6.28; try { bench(Math.cos(a) * 88, 45 + Math.sin(a) * 88, a); } catch (e) { } }
+    // abribus le long des grandes avenues
+    for (const line of [-400, 400]) for (let k = -3; k <= 3; k++) {
+      if (!k) continue; busStop(line + 9.5, k * 110, 0); busStop(line - 9.5, k * 110 + 40, Math.PI);
+    }
+    // bornes anti-voitures devant la place
+    for (let k = 0; k < 24; k++) { const a = k / 24 * 6.28; bollard(Math.cos(a) * 98, 45 + Math.sin(a) * 98); }
+    // plage : parasols, serviettes, poste de secours, barques
+    for (let k = 0; k < 18; k++) {
+      const bx = 300 + wR(-220, 220), bz = 905 + wR(0, 55);
+      if (r() < .6) beachUmbrella(bx, bz, r); else towel(bx, bz, r);
+    }
+    lifeguard(170, 912); lifeguard(430, 912);
+    for (let k = 0; k < 20; k++) { const gx = 300 + wR(-260, 260), gz = 900 + wR(-4, 10); pBox(gx, .25, gz, wR(0, 6), wR(.3, .7), .25, wR(.3, .7), .92, .88, .72); } // galets/rochers
+
+    // ---- NAVIRE DE GUERRE au large ----
+    buildWarship();
+    // ---- BASE SOUS-MARINE : bouée/sas + sous-marin émergé ----
+    buildSubStation();
+    // enregistrer la base sous-marine comme lieu visitable
+    if (WORLD && WORLD.venues && !WORLD.venues.some(v => v.kind === "subbase")) {
+      WORLD.venues.push({ kind: "subbase", name: "Base sous-marine", door: [SUBB.x, SUBB.z + 2], nx: 0, nz: 1, yaw: Math.PI, col: [.3, .7, 1], id: "subbase", lot: { i: 0, j: 0 } });
+    }
+  } catch (e) { }
+}
+
+/* --- éléments de décor --- */
+function planter(x, z, r) {
+  pBox(x, .35, z, 0, 1.2, .35, 1.2, .5, .42, .34); pBox(x, .58, z, 0, 1.05, .12, 1.05, .22, .15, .1);
+  for (let k = 0; k < 7; k++) { const a = r() * 6.28, d = r() * .9; const fc = [[1, .3, .4], [1, .8, .2], [.9, .4, .9], [1, 1, 1], [.4, .6, 1]][(r() * 5) | 0];
+    pBox(x + Math.cos(a) * d, .78 + r() * .25, z + Math.sin(a) * d, 0, .14, .18, .14, .15, .4, .15); pSph(x + Math.cos(a) * d, .95 + r() * .25, z + Math.sin(a) * d, 0, .12, .12, .12, fc, .3); }
+}
+function cafe(x, z, r) {
+  for (let k = 0; k < 3; k++) { const tx = x + wR(-4, 4), tz = z + wR(-4, 4), col = [[.9, .3, .25], [.25, .55, .85], [.95, .8, .3]][k % 3];
+    pBox(tx, .72, tz, 0, .5, .05, .5, .8, .8, .82); pBox(tx, .36, tz, 0, .07, .72, .07, .5, .5, .52);          // table
+    pBox(tx, 2.1, tz, 0, .07, 1.5, .07, .4, .3, .2); pBox(tx, 2.75, tz, 0, 1.6, .08, 1.6, col[0], col[1], col[2], .15); // parasol
+    for (const a of [0, 1.57, 3.14, 4.71]) { const sx = tx + Math.cos(a) * .85, sz = tz + Math.sin(a) * .85; pBox(sx, .42, sz, 0, .22, .05, .22, .3, .3, .32); pBox(sx, .24, sz, 0, .18, .42, .18, .25, .25, .27); } }
+}
+function stall(x, z, yaw, col) {
+  const F = mkF(x, 0, z, yaw, 0, 0);
+  pL(F, 0, 1.1, 0, 1.8, .08, 1.1, .55, .4, .28);                     // plateau
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) pL(F, sx * 1.7, .55, sz * 1, .08, .55, .08, .35, .25, .18);
+  pL(F, 0, 2.4, -.2, 2.1, .08, 1.4, col[0], col[1], col[2], .1);     // bâche
+  pL(F, 0, 1.75, -1.15, 2.1, 1.4, .06, col[0] * .9, col[1] * .9, col[2] * .9, .05);
+  for (const sx of [-1.6, -.5, .6, 1.5]) pL(F, sx, 2.3, -1.1, .18, .18, .06, col[0] * .6, col[1] * .6, col[2] * .6); // rayures
+  for (let k = 0; k < 6; k++) { const gx = wR(-1.4, 1.4), gc = [[1, .4, .2], [1, .85, .2], [.3, .7, .3], [.9, .2, .5]][(Math.random() * 4) | 0];
+    pL(F, gx, 1.28, wR(-.7, .7), .16, .14, .16, gc[0], gc[1], gc[2], .15); }
+}
+function busStop(x, z, yaw) {
+  const F = mkF(x, 0, z, yaw, 0, 0);
+  pL(F, 0, 1.3, -.7, 1.7, 2.6, .08, .2, .22, .26, -3);              // paroi arrière
+  pL(F, 0, 2.65, 0, 1.8, .08, 1.5, .3, .32, .36, -2);               // toit
+  for (const sx of [-1.6, 1.6]) pL(F, sx, 1.3, 0, .08, 2.6, .08, .4, .42, .45);
+  pL(F, -1.5, 1, .55, .35, 1.1, .35, .15, .15, .17); pL(F, -1.5, 1.95, .55, .45, .7, .05, .3, .7, 1, 1.4); // panneau lumineux
+  pL(F, .8, .55, .5, 1.3, .22, .3, .3, .25, .2);                    // banc
+}
+function bollard(x, z) { pBox(x, .45, z, 0, .16, .45, .16, .1, .1, .12); pBox(x, .9, z, 0, .14, .06, .14, 1, .75, .1, 1.2); }
+function beachUmbrella(x, z, r) {
+  const col = [[1, .4, .3], [.3, .7, 1], [1, .85, .2], [.95, .95, .95]][(r() * 4) | 0], lean = wR(-.2, .2);
+  pBox(x, 1.1, z, 0, .05, 1.1, .05, .5, .4, .3);
+  for (let k = 0; k < 6; k++) { const a = k / 6 * 6.28; pBox(x + Math.cos(a) * .9, 2.25 - .15, z + Math.sin(a) * .9, a, .95, .05, .5, col[0], col[1], col[2], .1); }
+  pBox(x, 2.3, z, 0, .2, .12, .2, col[0] * .8, col[1] * .8, col[2] * .8);
+  void lean;
+}
+function towel(x, z, r) { const col = [[1, .3, .5], [.3, .6, 1], [1, .9, .3], [.4, .8, .5]][(r() * 4) | 0]; pBox(x, .06, z, r() * 3, 1, .04, .6, col[0], col[1], col[2], -2); }
+function lifeguard(x, z) {
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) pBox(x + sx * .9, 1.1, z + sz * .9, 0, .1, 1.1, .1, .6, .45, .3);
+  pBox(x, 2.3, z, 0, 1.2, .1, 1.2, .55, .4, .28); pBox(x, 2.9, z, 0, 1.3, 1.1, 1.3, .9, .3, .25, -2);
+  pBox(x, 3.6, z, 0, 1.4, .1, 1.4, .95, .95, .95); pBox(x + 1, 3.5, z, 0, .05, 1, .05, .9, .9, .9); pBox(x + 1, 4, z, 0, .4, .3, .05, 1, .2, .2, .3);
+}
+
+/* =====================================================================
+   2) LE NAVIRE DE GUERRE (statique + collisions) et la station sous-marine
+   ===================================================================== */
+function buildWarship() {
+  const X = NAVY.x, Z = NAVY.z, L = NAVY.hullL, W = NAVY.hullW, D = NAVY.deckY, hull = [.3, .34, .38], grey = [.5, .54, .58], dk = [.22, .24, .27];
+  // collisions : coque (pont marchable) + superstructure (pont + passerelle)
+  if (WORLD && WORLD.specials) {
+    WORLD.specials.push({ x: X, z: Z, w: W, d: L, h: D });                         // pont marchable
+    WORLD.specials.push({ x: X, z: NAVY.bridgeZ, w: W - 8, d: 20, h: D + 7 });     // îlot / passerelle
+    WORLD.specials.push({ x: X, z: Z + L / 2 - 14, w: 8, d: 10, h: D + 4 });       // tourelle avant
+  }
+  // coque : flancs qui remontent, proue en biseau
+  for (const s of [-1, 1]) {
+    pBox(X + s * W / 2, D / 2 - .3, Z, 0, .5, D + 1.2, L, hull[0], hull[1], hull[2]);
+    pBox(X + s * W / 2, D - .1, Z, 0, .35, .4, L, grey[0], grey[1], grey[2]);      // liston
+  }
+  pBox(X, D / 2 - .3, Z - L / 2, 0, W, D + 1.2, .5, hull[0], hull[1], hull[2]);     // poupe
+  // proue (biseau)
+  const BF = mkF(X, D / 2 - .3, Z + L / 2, 0, 0, 0);
+  for (let k = 0; k < 5; k++) { const t = k / 5; pBox(X, D / 2 - .3, Z + L / 2 + k * 2, 0, W / 2 * (1 - t) + .3, D + 1.2, 1.2, hull[0], hull[1], hull[2]); }
+  void BF;
+  // pont
+  pBox(X, D + .02, Z, 0, W - 1, .08, L - 2, .34, .36, .33, -2);
+  for (let k = -5; k <= 5; k++) pBox(X, D + .06, Z + k * 9, 0, W - 1.2, .02, .25, .7, .6, .15, .3);  // lignes de pont
+  // bastingages
+  for (const s of [-1, 1]) for (let k = -6; k <= 6; k++) pBox(X + s * (W / 2 - .4), D + .5, Z + k * 9, 0, .05, .5, .05, .7, .7, .72);
+  for (const s of [-1, 1]) pBox(X + s * (W / 2 - .4), D + .9, Z, 0, .05, .05, L - 4, .7, .7, .72);
+  // îlot / passerelle (plusieurs étages) + fenêtres
+  for (let f = 0; f < 4; f++) pBox(X, D + .9 + f * 1.7, NAVY.bridgeZ, 0, (W - 8) / 2 - f * .6, .85, 9 - f * 1.2, grey[0], grey[1], grey[2]);
+  pBox(X, D + 5.4, NAVY.bridgeZ + 4, 0, (W - 9) / 2, .7, .4, .25, .6, .8, .8);     // vitres passerelle
+  // mât radar
+  pBox(X, D + 9, NAVY.bridgeZ, 0, .15, 3, .15, dk[0], dk[1], dk[2]);
+  for (let k = 0; k < 3; k++) pBox(X, D + 8 + k, NAVY.bridgeZ, G.t * 0, 1.4 - k * .3, .05, .2, .4, .45, .5);
+  pBox(X, D + 12, NAVY.bridgeZ, 0, .9, .5, .18, .55, .6, .65);                     // antenne tournante (statique)
+  // tourelle + canon avant
+  const tz = Z + L / 2 - 14;
+  pBox(X, D + .9, tz, 0, 3, .9, 4, grey[0], grey[1], grey[2]); pBox(X, D + 1.7, tz, 0, 2.4, .8, 2.6, grey[0] * .9, grey[1] * .9, grey[2] * .9);
+  pBox(X, D + 1.9, tz + 4.5, 0, .22, .22, 4, dk[0], dk[1], dk[2]);                 // canon
+  // lance-missiles arrière (cases)
+  for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) pBox(X - 3 + a * 2, D + .5, Z - L / 2 + 8 + b * 2, 0, .8, .5, .8, .2, .22, .25, b % 2 ? .1 : 0);
+  // canots de sauvetage orange
+  for (const s of [-1, 1]) for (const zz of [Z - 20, Z + 10]) pBox(X + s * (W / 2 - 1.4), D + .8, zz, 0, .8, .4, 2.2, 1, .45, .1);
+  // pavillon
+  pBox(X, D + 1.6, Z - L / 2 + 1, 0, .05, 2.4, .05, .8, .8, .8); pBox(X + 1, D + 2.4, Z - L / 2 + 1, 0, 1, .55, .04, .9, .2, .2, .2);
+  // plateforme d'abordage (tribord, au ras de l'eau) — repère visuel
+  pBox(X + W / 2 + 1.2, .2, Z, 0, 1.4, .25, 6, .45, .45, .48);
+  pBox(X + W / 2 + 1.2, .5, Z - 3, 0, .05, .6, .05, .9, .8, .1, .8);
+}
+function buildSubStation() {
+  const X = SUBB.x, Z = SUBB.z, sub = [.18, .22, .2], grey = [.45, .5, .52];
+  // sas flottant (plateforme + anneau + échelle)
+  pBox(X, .25, Z, 0, 3, .3, 3, grey[0], grey[1], grey[2]);
+  pBox(X, .55, Z, 0, 1.3, .25, 1.3, .2, .22, .24); pBox(X, .75, Z, 0, 1, .12, 1, .1, .5, .7, .6);    // trappe lumineuse
+  for (let k = 0; k < 8; k++) { const a = k / 8 * 6.28; pBox(X + Math.cos(a) * 2.6, .5, Z + Math.sin(a) * 2.6, 0, .12, .5, .12, .9, .7, .1, .6); } // plots jaunes
+  // sous-marin émergé à côté
+  const sx = X + 10;
+  pSph(sx, .4, Z, 0, 4.5, 2.2, 2.2, sub);                                  // coque
+  for (let k = -1; k <= 1; k++) pSph(sx + k * 9, .4, Z, 0, 5, 2, 2, sub);
+  pBox(sx, 2.3, Z, 0, 1.4, 1.6, 2.4, sub[0] * 1.1, sub[1] * 1.1, sub[2] * 1.1); // kiosque
+  pBox(sx, 3.6, Z, 0, .1, 1.2, .1, .3, .3, .32); pBox(sx + .4, 4.1, Z, 0, .5, .08, .3, .3, .3, .32);
+  pBox(sx, 2.6, Z + 1.3, 0, .6, .3, .05, .3, .7, .9, .8);                  // hublots kiosque
+  // fanal
+  pSph(X, 1.1, Z, 0, .18, .18, .18, [.3, 1, .7], 1.4);
+}
+
+/* =====================================================================
+   3) INTÉRIEUR DE LA BASE SOUS-MARINE (appelé par buildInterior, kind "subbase")
+   ===================================================================== */
+function buildSubBase(I, v, room, box, deco, npc, lamps) {
+  const metal = [.32, .36, .4], wall = [.26, .3, .34], ceil = [.4, .45, .5], water = [.1, .35, .55];
+  room(46, 32, 7, metal, wall, ceil, -3, -2);
+  lamps([-14, -4, 6, 14], [-8, 0, 8], 7);
+  // bassin d'eau central (le sous-marin y est amarré)
+  deco(() => {
+    pBox(0, .02, 6, 0, 30, .04, 14, water[0], water[1], water[2], .3);
+    for (let k = 0; k < 10; k++) { const t = (G.t * .5 + k) % 1; pBox(-14 + k * 3, .06, 6 + Math.sin(G.t + k) * 4, 0, 1.2, .01, .6, .3, .6, .8, .2 + t * .2); } // reflets
+  });
+  // sous-marin amarré dans le bassin
+  deco(() => {
+    const sub = [.18, .22, .2];
+    for (let k = -1; k <= 1; k++) pSph(k * 7, 1, 8, 0, 4, 1.8, 1.8, sub);
+    pBox(0, 2.6, 8, 0, 1.2, 1.3, 2, sub[0] * 1.2, sub[1] * 1.2, sub[2] * 1.2);
+    pBox(0, 2.9, 9.1, 0, .5, .3, .05, .3, .7, .9, .7);
+  });
+  // hublots donnant sur l'océan (bleus, lumineux)
+  for (const x of [-20, -10, 10, 20]) deco(() => { pBox(x, 3.5, -15.7, 0, 2.4, 2, .1, water[0], water[1], water[2] + .1, .5);
+    for (let k = 0; k < 3; k++) pBox(x + Math.sin(G.t + k) * .6, 3.5 + Math.cos(G.t * .7 + k) * .8, -15.5, 0, .12, .12, .05, .6, .9, 1, .8); });
+  // consoles de contrôle
+  for (const [cx, cz] of [[-16, -9], [-8, -9], [16, -9]]) { box(cx, cz, 2.4, 1, 1.1, [.2, .22, .26]); deco(() => { for (let k = 0; k < 4; k++) pBox(cx - .9 + k * .6, 1.3, cz, -.5, .22, .14, .3, k % 2 ? .2 : .9, .9, .3, .6); }); }
+  // casiers & caisses
+  for (const x of [-21, 21]) box(x, 4, 1, 6, 2, [.3, .34, .4]);
+  for (let k = 0; k < 4; k++) box(-18 + k * 3, 12, 1.4, 1.4, 1.4, [.35, .3, .2]);
+  // membres d'équipage (non hostiles)
+  npc(-16, -7.5, 0, "idle"); npc(16, -7.5, 0, "idle"); npc(-6, 11, Math.PI, "idle");
+  // gardes armés à bouclier (hostiles si on les attaque) — monde "inside"
+  try {
+    if (typeof newUnit === "function") {
+      for (const [gx, gz] of [[0, -13], [-10, 2], [10, 2]]) {
+        const u = newUnit("guard", gx, gz, "idle");
+        Object.assign(u, { world: "inside", home: true, homeMode: "idle", gun: "bat", shield: true, yaw: Math.random() * 6 });
+        if (u.look) u.look.shirt = [.2, .26, .34];
+      }
+    }
+  } catch (e) { }
+  // documents secrets à voler
+  I.stations.push({
+    x: 0, z: -13, label: () => (GS.navy && GS.navy.subDay === GS.day) ? "Documents déjà dérobés aujourd'hui" : "Voler les documents secrets de la marine",
+    act: () => {
+      if (!GS.navy) GS.navy = {};
+      if (GS.navy.subDay === GS.day) { toast("Tu as déjà pris les documents aujourd'hui."); return; }
+      GS.navy.subDay = GS.day; GS.navy.pendingWanted = 6;
+      money(8000); if (typeof addXP === "function") addXP(800);
+      bigMsg("DOCUMENTS SECRETS VOLÉS"); toast("La marine entière est à tes trousses ! Sors d'ici et fuis. +8 000 $", "#ff5a5a");
+      try { alarmSound(); } catch (e) { }
+      // les gardes deviennent hostiles
+      for (const u of UNITS) if (u.world === "inside") { u.hostile = true; u.mode = "chase"; }
+    }
+  });
+  I.stations.push({ x: 10, z: 8, label: "Poste de plongée (sortie)", act: () => { try { exitInterior(); } catch (e) { } } });
+}
+
+/* =====================================================================
+   4) ANIMAUX, OISEAUX, PAPILLONS + CHIEN À ADOPTER
+   ===================================================================== */
+let ANIMALS = [], PET = null, WILDT = { bird: 0, gull: 0, cricket: 0, dog: 0, maintain: 0 };
+
+function wildReset() { ANIMALS = []; PET = null; }
+
+function spawnAnimal(kind, x, z) {
+  const cols = {
+    dog: [[.55, .4, .25], [.2, .2, .22], [.85, .82, .75], [.5, .3, .18], [.75, .65, .5]],
+    cat: [[.2, .2, .22], [.85, .55, .2], [.9, .9, .92], [.45, .4, .38]]
+  };
+  const col = kind === "dog" ? cols.dog[(Math.random() * cols.dog.length) | 0] : kind === "cat" ? cols.cat[(Math.random() * cols.cat.length) | 0] : kind === "gull" ? [.95, .95, .97] : kind === "pigeon" ? [.55, .58, .62] : [1, .5, .7];
+  const a = { k: kind, x, z, y: 0, yaw: wR(0, 6.28), vx: 0, vz: 0, ph: wR(0, 6), t: 0, state: "wander", col, flap: 0, tt: wR(1, 4) };
+  if (kind === "gull") { a.y = wR(7, 14); a.cx = x; a.cz = z; a.cr = wR(14, 34); a.ca = wR(0, 6.28); }
+  if (kind === "butterfly") a.y = wR(.6, 1.8);
+  if (kind === "pigeon") a.state = Math.random() < .6 ? "peck" : "wander";
+  ANIMALS.push(a); return a;
+}
+
+function wildMaintain(p) {
+  // retirer les animaux trop loin
+  for (let i = ANIMALS.length - 1; i >= 0; i--) { const a = ANIMALS[i]; if (Math.hypot(a.x - p[0], a.z - p[2]) > 155) ANIMALS.splice(i, 1); }
+  const day = GS.tod > 6.5 && GS.tod < 20.5, nearW = wNearWater(p[0], p[2]);
+  const count = k => ANIMALS.reduce((n, a) => n + (a.k === k ? 1 : 0), 0);
+  const ring = () => { const a = wR(0, 6.28), d = wR(45, 95); return [p[0] + Math.cos(a) * d, p[2] + Math.sin(a) * d]; };
+  // objectifs selon le contexte
+  if (nearW && count("gull") < 7) { const [x, z] = ring(); spawnAnimal("gull", x, z); }
+  if (day && count("pigeon") < 7) { const [x, z] = ring(); spawnAnimal("pigeon", x, z); }
+  if (count("dog") < 3 && !nearW) { const [x, z] = ring(); spawnAnimal("dog", x, z); }
+  if (count("cat") < 2 && !nearW) { const [x, z] = ring(); spawnAnimal("cat", x, z); }
+  const inPark = WORLD && WORLD.parks && WORLD.parks.some(l => Math.abs(l.x0 + 50 - p[0]) < 90 && Math.abs(l.z0 + 50 - p[2]) < 90);
+  if (day && inPark && count("butterfly") < 6) { const [x, z] = ring(); spawnAnimal("butterfly", x, z); }
+}
+
+function wildUpdate(dt) {
+  try {
+    if (!GS.navy) GS.navy = {};
+    // appliquer les étoiles en attente (vol des documents sous-marins) une fois revenu dehors
+    if (G.world === "real" && GS.navy.pendingWanted) { if (typeof setWanted === "function") setWanted(Math.max(GS.wanted || 0, GS.navy.pendingWanted)); GS.navy.pendingWanted = 0; }
+    if (G.world !== "real") { return; }
+    const p = playerPos();
+    // (ré)créer le chien adopté si besoin
+    if (GS.pet && !PET) PET = { x: p[0] - 2, z: p[2] - 2, y: 0, yaw: 0, ph: 0, bark: wR(4, 10), col: GS.pet.col || [.55, .4, .25] };
+    if (!GS.pet) PET = null;
+
+    WILDT.maintain -= dt; if (WILDT.maintain <= 0) { WILDT.maintain = 1.2; wildMaintain(p); }
+
+    for (const a of ANIMALS) updateAnimal(a, dt, p);
+    if (PET) updatePet(dt, p);
+
+    ambientSounds(dt, p);
+
+    // zone navale : fait apparaître des matelots sur le pont quand on est à bord
+    updateWarshipGuards(dt, p);
+  } catch (e) { }
+}
+
+function updateAnimal(a, dt, p) {
+  a.t += dt; a.ph += dt * (a.k === "butterfly" ? 18 : a.k === "pigeon" || a.k === "gull" ? 8 : 6) * (Math.hypot(a.vx, a.vz) > .2 || a.state === "fly" ? 1 : .15);
+  const dpl = Math.hypot(a.x - p[0], a.z - p[2]);
+  if (a.k === "gull") { // cercles au-dessus de l'eau
+    a.ca += dt * .5; a.x = a.cx + Math.cos(a.ca) * a.cr; a.z = a.cz + Math.sin(a.ca) * a.cr; a.yaw = a.ca + Math.PI / 2;
+    a.y += (wR(8, 13) - a.y) * dt * .3; a.cx += wR(-2, 2) * dt; a.cz += wR(-2, 2) * dt; a.flap = (Math.sin(a.ph) > .3) ? 1 : 0; return;
+  }
+  if (a.k === "butterfly") { a.yaw += wR(-4, 4) * dt; a.x += Math.cos(a.yaw) * dt * 1.4; a.z += Math.sin(a.yaw) * dt * 1.4; a.y += Math.sin(a.t * 3) * dt * .6; a.y = Math.max(.4, Math.min(2.2, a.y)); return; }
+  if (a.k === "pigeon") {
+    if (a.state === "fly") { a.y += dt * 5; a.x += Math.cos(a.yaw) * dt * 7; a.z += Math.sin(a.yaw) * dt * 7; a.flap = 1; if (a.y > 18) a.state = "gone"; return; }
+    if (dpl < 7) { a.state = "fly"; a.yaw = Math.atan2(a.z - p[2], a.x - p[0]); try { sfx("flap"); } catch (e) { } return; }
+    if (a.state === "peck") { a.pk = (a.pk || 0) + dt; if (a.pk > a.tt) { a.state = "wander"; a.tt = wR(2, 4); a.pk = 0; } a.vx = a.vz = 0; }
+    else { a.tt -= dt; if (a.tt <= 0) { a.state = "peck"; a.tt = wR(1, 3); a.yaw = wR(0, 6.28); } const sp = 1.1; a.x += Math.cos(a.yaw) * sp * dt; a.z += Math.sin(a.yaw) * sp * dt; }
+    return;
+  }
+  // chiens & chats : errance douce, évitent le joueur de peu
+  a.tt -= dt; if (a.tt <= 0) { a.tt = wR(2, 5); a.yaw += wR(-1.4, 1.4); a.state = Math.random() < .3 ? "sit" : "walk"; }
+  let sp = a.state === "sit" ? 0 : (a.k === "cat" ? 1.6 : 2.1);
+  if (dpl < 4 && a.k !== "dog") { a.yaw = Math.atan2(a.z - p[2], a.x - p[0]); sp = a.k === "cat" ? 4 : 2.6; a.state = "walk"; }
+  a.x += Math.cos(a.yaw) * sp * dt; a.z += Math.sin(a.yaw) * sp * dt;
+  // éviter de finir dans un immeuble (rebond simple)
+  if (typeof lotOf === "function") { const lot = lotOf(a.x, a.z); if (lot) for (const b of lot.boxes) if (Math.abs(a.x - b.x) < b.w / 2 + .5 && Math.abs(a.z - b.z) < b.d / 2 + .5) { a.yaw += Math.PI; a.x += Math.cos(a.yaw) * sp * dt * 2; a.z += Math.sin(a.yaw) * sp * dt * 2; break; } }
+  a.moving = sp > .1;
+}
+
+function updatePet(dt, p) {
+  const behind = PL.yaw + Math.PI, tx = p[0] + Math.cos(behind) * 2.4 + Math.cos(PET.ph * .5) * .6, tz = p[2] + Math.sin(behind) * 2.4;
+  const dx = tx - PET.x, dz = tz - PET.z, d = Math.hypot(dx, dz);
+  let sp = d > 7 ? 7 : d > 2 ? 3.4 : 0;
+  if (d > .3) { PET.yaw = Math.atan2(dz, dx); PET.x += dx / d * sp * dt; PET.z += dz / d * sp * dt; }
+  PET.moving = sp > .1; PET.ph += dt * (3 + sp);
+  PET.bark -= dt; if (PET.bark <= 0) { PET.bark = wR(8, 20); try { sfx("dog"); } catch (e) { } }
+}
+
+function ambientSounds(dt, p) {
+  const day = GS.tod > 6 && GS.tod < 20, dusk = GS.tod >= 20 || GS.tod < 6, nearW = wNearWater(p[0], p[2]);
+  WILDT.bird -= dt; WILDT.gull -= dt; WILDT.cricket -= dt; WILDT.dog -= dt;
+  if (day && WILDT.bird <= 0) { WILDT.bird = wR(1.6, 4.5); try { sfx(Math.random() < .5 ? "bird" : "bird2"); } catch (e) { } }
+  if (nearW && WILDT.gull <= 0) { WILDT.gull = wR(2.5, 6); try { sfx("gull"); } catch (e) { } }
+  if (dusk && WILDT.cricket <= 0) { WILDT.cricket = wR(1.2, 3); try { sfx(Math.random() < .15 ? "owl" : "cricket"); } catch (e) { } }
+  if (WILDT.dog <= 0) { WILDT.dog = wR(12, 28); if (ANIMALS.some(a => a.k === "dog")) { try { sfx("dog"); } catch (e) { } } }
+}
+
+/* =====================================================================
+   5) GARDES DU NAVIRE (matelots dessinés + repère pont)
+   ===================================================================== */
+function onDeck(p) { return Math.abs(p[0] - NAVY.x) < NAVY.hullW / 2 + 1 && Math.abs(p[2] - NAVY.z) < NAVY.hullL / 2 + 1 && PL.y > NAVY.deckY - 1; }
+function updateWarshipGuards(dt, p) {
+  const near = Math.abs(p[0] - NAVY.x) < 120 && Math.abs(p[2] - NAVY.z) < 160;
+  if (!near) { WILDSHIPUNITS = []; return; }
+  if (!WILDSHIPUNITS.length) {
+    const pts = [[0, 30], [0, -30], [6, 0], [-6, 10], [0, NAVY.bridgeZ - NAVY.z]];
+    for (const [ox, oz] of pts) WILDSHIPUNITS.push({ x: NAVY.x + ox, z: NAVY.z + oz, yaw: wR(0, 6.28), ph: wR(0, 6), tt: wR(2, 5) });
+  }
+  for (const g of WILDSHIPUNITS) { g.tt -= dt; if (g.tt <= 0) { g.tt = wR(2, 6); g.yaw += wR(-1, 1); } g.ph += dt * 2; }
+}
+
+/* =====================================================================
+   6) OFFRES D'INTERACTION (abordage, documents, adoption, base sous-marine)
+   ===================================================================== */
+function wildOffers(offer, p) {
+  try {
+    if (G.world !== "real" || PL.mode !== "foot") {
+      // en bateau on peut quand même aborder par le flanc
+      if (G.world === "real" && PL.mode === "car" && PL.veh && PL.veh.T && PL.veh.T.boat) {
+        if (Math.hypot(p[0] - (NAVY.x + NAVY.hullW / 2 + 2), p[2] - NAVY.z) < 10) offer("⚓ Monter à bord du navire de guerre", boardWarship, 1.5);
+        if (Math.hypot(p[0] - SUBB.x, p[2] - SUBB.z) < 8) offer("🌊 Plonger dans la base sous-marine", enterSubBase, 1.5);
+      }
+      return;
+    }
+    // abordage depuis l'eau / la plateforme tribord
+    if (!onDeck(p) && Math.hypot(p[0] - (NAVY.x + NAVY.hullW / 2 + 2), p[2] - NAVY.z) < 9) offer("⚓ Monter à bord du navire de guerre", boardWarship, 1.2);
+    if (onDeck(p)) {
+      // voler les documents sur la passerelle
+      if (Math.hypot(p[0] - NAVY.x, p[2] - NAVY.bridgeZ) < 6) offer("📄 Voler les documents secrets (passerelle)", stealWarshipDocs, .8);
+      // redescendre
+      if (p[0] > NAVY.x + NAVY.hullW / 2 - 4) offer("Descendre du navire (à l'eau)", leaveWarship, 1.5);
+    }
+    // base sous-marine
+    if (Math.hypot(p[0] - SUBB.x, p[2] - SUBB.z) < 6) offer("🌊 Plonger dans la base sous-marine", enterSubBase, 1);
+    // adopter un chien errant
+    if (!GS.pet) { let best = null, bd = 2.4; for (const a of ANIMALS) if (a.k === "dog") { const d = Math.hypot(a.x - p[0], a.z - p[2]); if (d < bd) { bd = d; best = a; } }
+      if (best) offer("🐶 Caresser et adopter le chien", () => adoptDog(best), bd); }
+    else if (PET && Math.hypot(PET.x - p[0], PET.z - p[2]) < 2.4) offer("🐶 Caresser ton chien", () => { try { sfx("dog"); } catch (e) { } toast("Ton chien remue la queue !", "#ffd84a"); }, 1.8);
+  } catch (e) { }
+}
+
+function boardWarship() { Object.assign(PL, { x: NAVY.x, y: NAVY.deckY + .15, z: NAVY.z, vx: 0, vy: 0, vz: 0, swim: false }); try { sfx("land"); } catch (e) { } toast("À bord du navire de guerre. La passerelle est à l'avant…", "#cfe"); }
+function leaveWarship() { Object.assign(PL, { x: NAVY.x + NAVY.hullW / 2 + 4, y: 0, z: NAVY.z, vx: 0, vy: 0, vz: 0 }); toast("Tu plonges du bord."); }
+function stealWarshipDocs() {
+  if (!GS.navy) GS.navy = {};
+  if (GS.navy.shipDay === GS.day) { toast("Documents déjà pris aujourd'hui."); return; }
+  GS.navy.shipDay = GS.day; money(6000); if (typeof addXP === "function") addXP(600);
+  bigMsg("DOCUMENTS VOLÉS · ALERTE MAXIMALE"); toast("La marine riposte ! Fuis le navire. +6 000 $", "#ff5a5a");
+  try { alarmSound(); } catch (e) { } if (typeof setWanted === "function") setWanted(Math.max(GS.wanted || 0, 6));
+}
+function enterSubBase() {
+  const v = WORLD && WORLD.venues && WORLD.venues.find(x => x.kind === "subbase");
+  if (v && typeof enterVenue === "function") enterVenue(v); else toast("Sas verrouillé.");
+}
+function adoptDog(a) {
+  GS.pet = { col: a.col, name: "Rex" }; const i = ANIMALS.indexOf(a); if (i >= 0) ANIMALS.splice(i, 1);
+  PET = { x: a.x, z: a.z, y: 0, yaw: a.yaw, ph: 0, bark: wR(4, 8), col: a.col };
+  try { sfx("dog"); } catch (e) { } bigMsg("TU AS ADOPTÉ UN CHIEN !"); toast("Rex te suit maintenant partout. 🐶", "#ffd84a");
+  try { saveGame(); } catch (e) { }
+}
+
+/* =====================================================================
+   7) DESSIN (appelé depuis buildScene, monde réel)
+   ===================================================================== */
+function wildDraw(cam) {
+  try {
+    const p = playerPos();
+    for (const a of ANIMALS) { if (a.state === "gone") continue; if (Math.hypot(a.x - p[0], a.z - p[2]) > 150) continue; drawAnimal(a); }
+    if (PET) drawDog(PET.x, PET.y, PET.z, PET.yaw, PET.col, PET.ph, PET.moving);
+    // matelots sur le pont du navire
+    if (WILDSHIPUNITS.length && typeof drawHuman === "function") {
+      for (const g of WILDSHIPUNITS) { const lk = { skin: [.8, .62, .5], shirt: [.9, .9, .92], pants: [.15, .2, .35], hair: [.1, .1, .1], shoes: [.1, .1, .1], hairStyle: "short", hat: [.9, .9, .92], top: "tee", h: 1, wide: 1 };
+        try { drawHuman(g.x, NAVY.deckY, g.z, g.yaw, lk, g.ph, .3, "walk", 0, 0, 1, { weapon: "rifle" }); } catch (e) { } }
+    }
+    // repères (phares) navire & base
+    if (typeof drawMarker === "function") {
+      if (Math.abs(p[0] - NAVY.x) < 260 && Math.abs(p[2] - NAVY.z) < 320) drawMarker(NAVY.x + NAVY.hullW / 2 + 2, 0, NAVY.z, [1, .3, .2], 1.1);
+      if (Math.abs(p[0] - SUBB.x) < 260 && Math.abs(p[2] - SUBB.z) < 320) drawMarker(SUBB.x, 0, SUBB.z, [.3, .8, 1], 1);
+    }
+  } catch (e) { }
+}
+
+function drawAnimal(a) {
+  if (a.k === "dog" || a.k === "cat") drawDog(a.x, a.y, a.z, a.yaw, a.col, a.ph, a.moving, a.k === "cat");
+  else if (a.k === "pigeon") drawBird(a, false);
+  else if (a.k === "gull") drawBird(a, true);
+  else if (a.k === "butterfly") drawButterfly(a);
+}
+
+function drawDog(x, y, z, yaw, col, ph, moving, cat) {
+  const s = cat ? .7 : 1, F = mkF(x, y, z, yaw, 0, 0), dk = [col[0] * .8, col[1] * .8, col[2] * .8];
+  pL(F, 0, .42 * s, 0, .22 * s, .2 * s, .5 * s, col[0], col[1], col[2]);                 // torse
+  pL(F, 0, .5 * s, .42 * s, .2 * s, .2 * s, .22 * s, col[0], col[1], col[2]);            // poitrail
+  // tête
+  const hF = mkF(fPt(F, 0, .6 * s, .62 * s)[0], fPt(F, 0, .6 * s, .62 * s)[1], fPt(F, 0, .6 * s, .62 * s)[2], yaw, 0, 0);
+  pL(hF, 0, 0, .05, .16 * s, .16 * s, .2 * s, col[0], col[1], col[2]);
+  pL(hF, 0, -.03 * s, .25 * s, .09 * s, .08 * s, .14 * s, dk[0], dk[1], dk[2]);           // museau
+  pSph(fPt(hF, 0, -.02 * s, .36 * s)[0], fPt(hF, 0, -.02 * s, .36 * s)[1], fPt(hF, 0, -.02 * s, .36 * s)[2], 0, .04 * s, .04 * s, .04 * s, [.05, .05, .05], .2); // truffe
+  for (const sd of [-1, 1]) pL(hF, sd * .12 * s, .15 * s, .02 * s, .05 * s, cat ? .14 * s : .1 * s, .04 * s, dk[0], dk[1], dk[2]); // oreilles
+  // pattes animées
+  const sw = moving ? Math.sin(ph) * .25 * s : 0, sw2 = moving ? Math.sin(ph + Math.PI) * .25 * s : 0;
+  const legs = [[.12, .34, sw], [-.12, .34, sw2], [.11, -.38, sw2], [-.11, -.38, sw]];
+  for (const [lx, lz, sg] of legs) { const top = fPt(F, lx * s, .34 * s, lz * s), foot = fPt(F, lx * s, .02 * s, lz * s + sg); pSeg(top, foot, .05 * s, dk[0], dk[1], dk[2]); }
+  // queue
+  const tb = fPt(F, 0, .5 * s, -.5 * s), tt = fPt(F, 0, (cat ? .9 : .66) * s + Math.sin(G.t * 9) * .08, -.72 * s);
+  pSeg(tb, tt, .05 * s, col[0], col[1], col[2]);
+}
+
+function drawBird(a, gull) {
+  const col = a.col, s = gull ? 1.3 : .8, F = mkF(a.x, a.y, a.z, a.yaw, 0, 0);
+  pL(F, 0, 0, 0, .12 * s, .12 * s, .28 * s, col[0], col[1], col[2]);                       // corps
+  pL(F, 0, .08 * s, .2 * s, .1 * s, .1 * s, .1 * s, col[0], col[1], col[2]);               // tête
+  pL(F, 0, .06 * s, .32 * s, .03 * s, .03 * s, .08 * s, 1, .7, .2);                        // bec
+  // ailes
+  const flap = (a.state === "fly" || gull) ? Math.sin(a.ph) * .5 : (a.flap ? .3 : -.1);
+  for (const sd of [-1, 1]) { const wF = mkF(a.x, a.y + .05 * s, a.z, a.yaw, 0, sd * (gull ? flap : flap * .6)); pL(wF, sd * .3 * s, 0, 0, .3 * s, .03 * s, .16 * s, col[0] * .9, col[1] * .9, col[2] * .95);
+    if (gull) pL(wF, sd * .55 * s, 0, -.02 * s, .18 * s, .025 * s, .1 * s, .2, .2, .22); }
+  pL(F, 0, 0, -.28 * s, .08 * s, .02 * s, .14 * s, col[0] * .9, col[1] * .9, col[2] * .9); // queue
+}
+
+function drawButterfly(a) {
+  const F = mkF(a.x, a.y, a.z, a.yaw, 0, 0), c1 = a.col, c2 = [1, .85, .2], flap = Math.abs(Math.sin(a.ph)) * .9 + .1;
+  pL(F, 0, 0, 0, .02, .02, .1, .1, .1, .1);
+  for (const sd of [-1, 1]) { const wF = mkF(a.x, a.y, a.z, a.yaw, 0, sd * flap); pL(wF, sd * .12, 0, .04, .12, .01, .1, c1[0], c1[1], c1[2], .4); pL(wF, sd * .1, 0, -.08, .09, .01, .07, c2[0], c2[1], c2[2], .4); }
+}
