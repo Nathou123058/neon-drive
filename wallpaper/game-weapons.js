@@ -132,7 +132,7 @@ function fireWeapon() {
   panic([PL.x, 0, PL.z], modOn(id, "sil") ? 12 : 45);
   if (G.world === "inside" && INT && ["bank", "shop", "gas", "police", "home"].includes(INT.kind)) setWanted(Math.max(GS.wanted, INT.kind === "bank" || INT.kind === "police" ? 3 : 2));
   if (G.world === "real" && inBase(PL.x, PL.z, 40)) G.chaos = (G.chaos || 0) + .15;
-  if (G.world === "real") { if (copNear(modOn(id, "sil") ? 25 : 70)) setWanted(GS.wanted >= 5 ? GS.wanted : Math.max(GS.wanted, 1) + (GS.wanted >= 1 && Math.random() < .12 ? 1 : 0)); else GS.heat += .25; if (GS.heat >= 3) addHeat(0, false); }
+  if (G.world === "real" && !(typeof bossFight === "function" && bossFight(90))) { if (copNear(modOn(id, "sil") ? 25 : 70)) setWanted(GS.wanted >= 5 ? GS.wanted : Math.max(GS.wanted, 1) + (GS.wanted >= 1 && Math.random() < .12 ? 1 : 0)); else GS.heat += .25; if (GS.heat >= 3) addHeat(0, false); }
 }
 // rechargement (en temps de jeu) : le chargeur se remplit à la fin
 function startReload(id) { if (W8.reload > 0) return; W8.reload = 1.3; W8.rid = id; tone("square", 300, 200, .1, .2); }

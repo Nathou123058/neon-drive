@@ -52,7 +52,7 @@ function hurt(n, why) {
   if (GS.armor > 0) { const a = Math.min(GS.armor, n * .7); GS.armor -= a; n -= a; }
   const nh = Math.max(0, (GS.hp == null ? 100 : GS.hp) - n);
   // la police t'arrête au lieu de te tuer (si une arrestation est possible)
-  if (nh <= 0 && GS.wanted > 0 && PL.mode === "foot" && !G.arrest && !GS.jail && typeof arrestStart === "function" && /police|armée|swat|sniper|garde|hélico|blind|plongeur|vedette|moto|mitraill|flamme|touché|abattu|arrestation/.test(why || "") && UNITS.some(u => (u.world || "real") === "real" && u.mode !== "down" && Math.hypot(u.x - PL.x, u.z - PL.z) < 22)) {
+  if (nh <= 0 && GS.wanted > 0 && PL.mode === "foot" && !G.arrest && !GS.jail && typeof arrestStart === "function" && !(typeof bossFight === "function" && bossFight(90)) && /police|armée|swat|sniper|garde|hélico|blind|plongeur|vedette|moto|mitraill|flamme|touché|abattu|arrestation/.test(why || "") && UNITS.some(u => (u.world || "real") === "real" && u.mode !== "down" && ["cop","swat","soldier","sniper","guard"].indexOf(u.kind) >= 0 && Math.hypot(u.x - PL.x, u.z - PL.z) < 22)) {
     GS.hp = 15; G.hurtT = 0; G.hurtFx = 1; arrestStart(GS.wanted >= 2 ? "jail" : "fine"); return;
   }
   GS.hp = nh; G.hurtT = 0; G.hurtFx = 1;

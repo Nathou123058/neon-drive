@@ -341,12 +341,13 @@ function muggerStep(u, dt, d, dx, dz) {
 }
 // le boss braqueur blindé (événement rare, visible sur la carte)
 let BOSS = null;
+function bossFight(r) { return !!(BOSS && BOSS.mode !== "down" && UNITS.indexOf(BOSS) >= 0 && Math.hypot(BOSS.x - PL.x, BOSS.z - PL.z) < (r || 90)); }
 function evBoss() {
   if (BOSS && BOSS.mode !== "down" && UNITS.includes(BOSS)) return false;
   const p = playerPos(), list = WORLD.venues.filter(v => (v.kind === "bank" || v.kind === "shop" || v.kind === "gas") && Math.hypot(v.door[0] - p[0], v.door[1] - p[2]) > 120 && Math.hypot(v.door[0] - p[0], v.door[1] - p[2]) < 500);
   if (!list.length) return false;
   const v = pickR(list), u = newUnit("boss", v.door[0] + v.nx * 4, v.door[1] + v.nz * 4, "idle");
-  Object.assign(u, { hostile: true, boss: true, gun: "rifle", t: 0 }); u.look.h = 1.12; u.look.wide = 1.35; BOSS = u;
+  Object.assign(u, { hostile: true, boss: true, gun: "rifle", t: 0 }); u.look.h = 2.15; u.look.wide = 1.75; BOSS = u;
   for (let k = 0; k < 2; k++) { const c = newVeh("police", u.x + rnd(-25, 25), u.z + rnd(-25, 25), Math.random() * 6, { unit: true, siren: true }); c.ai = { mode: "traffic", dir: 0, k: 8, l: 8, next: -1, cruise: 0, wreck: 120, stuck: 0 }; c.bossCar = true; }
   alarmSound(); bigMsg("BOSS BRAQUEUR"); toast("Un braqueur en armure lourde attaque " + v.name + " ! Neutralise-le : la police paie 5 000 $ (☠ sur la carte)", "#ffd84a");
   return true;
