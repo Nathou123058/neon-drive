@@ -320,7 +320,7 @@ function house(h, lot, r) {
   for (const [a0, a1] of segs) {
     let parts = [[a0, a1]]; if (gap2 !== null) parts = parts.flatMap(([u0, u1]) => gap2 - 2 > u0 && gap2 + 2 < u1 ? [[u0, gap2 - 2], [gap2 + 2, u1]] : gap2 - 2 <= u0 && gap2 + 2 >= u1 ? [] : gap2 - 2 <= u0 && gap2 + 2 > u0 ? [[gap2 + 2, u1]] : gap2 + 2 >= u1 && gap2 - 2 < u1 ? [[u0, gap2 - 2]] : [[u0, u1]]);
     for (const [u0, u1] of parts) { if (u1 - u0 < .5) continue; const c = (u0 + u1) / 2, x = h.nx ? bnd - h.nx * .4 : h.cx + c, z = h.nx ? h.cz + c : bnd - h.nz * .4;
-      pBox(x, .45, z, dy, u1 - u0, .9, .7, .18, .36, .14, -4); if (WORLD.hedges) WORLD.hedges.push({ x, z, r: Math.max(u1 - u0, .7) / 2 + .6 }); }
+      pBox(x, .45, z, dy, u1 - u0, .9, .7, .18, .36, .14, -4); if (WORLD.hedges) WORLD.hedges.push({ x, z, hw: u1 - u0, hd: .7, yaw: dy }); }
   }
   if (r() < .5) tree(h.x - h.nx * (h.fd / 2 + 4.5) + h.tx * 3, h.z - h.nz * (h.fd / 2 + 4.5) + h.tz * 3, .9, r() * 3);
 }

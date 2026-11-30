@@ -677,11 +677,20 @@ function travelTo(x, z, name) {
 /* ===== Vague D : buissons (feuilles) + sous-marins de chasse à 6★ ===== */
 function hedgeHit(dt) {
   if (PL.mode !== "car" || G.world !== "real" || !WORLD.hedges) return;
-  const v = PL.veh; if (typeof playerSpeed !== "function" || playerSpeed() < 6) return;
-  for (const h of WORLD.hedges) { if (Math.abs(v.x - h.x) > h.r + 1 || Math.abs(v.z - h.z) > h.r + 1) continue;
-    if (Math.hypot(v.x - h.x, v.z - h.z) < h.r) { v.vx *= .8; v.vz *= .8; v.speed *= .8;
-      for (let k = 0; k < 3; k++) WILDLEAVES.push({ x: v.x + rnd(-1.2, 1.2), y: .8 + rnd(0, 1.2), z: v.z + rnd(-1.2, 1.2), vx: rnd(-2.5, 2.5), vy: rnd(1.5, 3.5), vz: rnd(-2.5, 2.5), life: 1.5, col: [.2 + Math.random() * .2, .45 + Math.random() * .3, .14], rot: Math.random() * 6, rs: rnd(-6, 6) });
-      break; }
+  const v = PL.veh;
+  // UNIQUEMENT une vraie voiture au sol : jamais un avion, un hélico, un bateau, ni un véhicule en l'air (sinon l'avion calait en vol)
+  if (!v || !v.onGround || (v.y || 0) > 1.4 || (v.T && (v.T.jet || v.T.heli || v.T.boat || v.T.tank))) return;
+  if (typeof playerSpeed !== "function" || playerSpeed() < 10) return;
+  const margin = 1.1;
+  for (const h of WORLD.hedges) {
+    const dx = v.x - h.x, dz = v.z - h.z;
+    if (Math.abs(dx) > h.hw + 3 || Math.abs(dz) > h.hw + 3) continue;
+    const c = Math.cos(h.yaw), s = Math.sin(h.yaw), along = dx * c + dz * s, perp = -dx * s + dz * c;   // repère local de la haie
+    if (Math.abs(along) < h.hw + margin && Math.abs(perp) < h.hd + margin) {                             // on est vraiment DANS la haie (pas juste à côté sur la route)
+      v.vx *= .9; v.vz *= .9;                                                                            // léger ralenti (plus un arrêt net)
+      if (!v._hedgeT || G.t - v._hedgeT > .35) { v._hedgeT = G.t; try { sfx("whoosh"); } catch (e) { } for (let k = 0; k < 5; k++) WILDLEAVES.push({ x: v.x + rnd(-1.2, 1.2), y: .8 + rnd(0, 1.2), z: v.z + rnd(-1.2, 1.2), vx: rnd(-2.5, 2.5), vy: rnd(1.5, 3.5), vz: rnd(-2.5, 2.5), life: 1.5, col: [.2 + Math.random() * .2, .45 + Math.random() * .3, .14], rot: Math.random() * 6, rs: rnd(-6, 6) }); }
+      break;
+    }
   }
   void dt;
 }
