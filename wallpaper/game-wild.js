@@ -522,7 +522,12 @@ function updateSpikes(dt, p) {
   }
   for (let i = WILDSPIKES.length - 1; i >= 0; i--) { const s = WILDSPIKES[i]; s.life -= dt;
     if (s.life <= 0) { WILDSPIKES.splice(i, 1); continue; }
-    if (!s.hit && PL.mode === "car" && Math.hypot(PL.veh.x - s.x, PL.veh.z - s.z) < 5) { s.hit = true; const v = PL.veh; v.dmg = Math.min(1, v.dmg + .25); v.vx *= .35; v.vz *= .35; v.speed *= .35; v.flat = (v.flat || 0) + 6; try { sfx("zap"); } catch (e) { } toast("Pneus crevés ! Tu ralentis fortement.", "#ff5a6a"); }
+    if (!s.hit && PL.mode === "car" && PL.veh.onGround && !(PL.veh.T && (PL.veh.T.jet || PL.veh.T.heli || PL.veh.T.boat))) {
+      const dx = PL.veh.x - s.x, dz = PL.veh.z - s.z, c = Math.cos(s.yaw), sn = Math.sin(s.yaw), along = dx * c + dz * sn, perp = -dx * sn + dz * c;   // repère local de la herse
+      if (Math.abs(along) < 4 && Math.abs(perp) < 1) {   // uniquement si on roule VRAIMENT dessus (pas à côté de ses extrémités)
+        s.hit = true; const v = PL.veh; v.dmg = Math.min(1, v.dmg + .25); v.vx *= .35; v.vz *= .35; v.speed *= .35; v.flat = (v.flat || 0) + 6; try { sfx("zap"); } catch (e) { } toast("Pneus crevés ! Tu ralentis fortement.", "#ff5a6a");
+      }
+    }
   }
 }
 // dessins (drones, jetpacks, chiens, roquettes, herses)
