@@ -38,6 +38,7 @@ function newUnit(kind, x, z, mode = "chase") {
 }
 
 /* ---------- la recherche (étoiles) ---------- */
+function copVehicle(v) { return !!(v && v.type && ["police", "policeSUV", "policeMoto", "policeQuad"].indexOf(v.type) >= 0); }
 function updateWanted(dt) {
   GS.heat = Math.max(0, GS.heat - dt * .04);
   const p = playerPos();
@@ -49,8 +50,12 @@ function updateWanted(dt) {
   G.inBase = inside;
   if (!GS.wanted) { GS.bustT = 0; unitsCalm(dt); return; }
   const T = TIER[Math.min(6, GS.wanted)], chasers = VEHS.filter(v => v.ai && v.ai.mode === "chase" && v.world === "real");
+  // déguisement : au volant d'une voiture de police, on passe inaperçu (sauf si on te repère de près, ou à 6 étoiles)
+  if ((G.copBlownT || 0) > 0) G.copBlownT -= dt;
+  const inCop = PL.mode === "car" && copVehicle(PL.veh) && !inside;
+  const disg = inCop && GS.wanted <= 5 && (G.copBlownT || 0) <= 0;
   G.policeT = (G.policeT || 0) - dt;
-  if (chasers.length < T.n && G.policeT <= 0) {
+  if (chasers.length < (disg ? 0 : T.n) && G.policeT <= 0) {
     G.policeT = 1.6;
     const type = pickR(T.types);
     let cop = type === "police" ? VEHS.find(v => v.type === "police" && v.ai && v.ai.mode === "traffic" && Math.hypot(v.x - p[0], v.z - p[2]) < 500 && !nearCam(v, 60)) : null;
@@ -62,7 +67,7 @@ function updateWanted(dt) {
   }
   // hélicoptères (4 étoiles et plus ; deux à 6 étoiles)
   const airs = VEHS.filter(v => v.ai && v.ai.mode === "air"), air = airs[0];
-  const wantAir = T.heli2 ? 2 : T.heli ? 1 : 0;
+  const wantAir = disg ? 0 : (T.heli2 ? 2 : T.heli ? 1 : 0);
   if (airs.length < wantAir && (G.airT = (G.airT || 0) - dt) <= 0) { G.airT = 3; const kind = airs.length === 0 ? T.heli : "army", s = airs.length ? -1 : 1;
     const h = newVeh("heli", p[0] + 220 * s, p[2] + 220, 0, { paint: kind === "army" ? [.28, .32, .2] : [.12, .18, .4], unit: true, rotor: 1 }); h.y = 70; h.ai = { mode: "air", kind, t: airs.length * 3 }; }
   // vu par la police ?
@@ -71,6 +76,14 @@ function updateWanted(dt) {
   for (const a of airs) if (Math.hypot(a.x - p[0], a.z - p[2]) < 320) seen = true;
   for (const u of UNITS) { if ((u.world || "real") !== "real") continue; const d = Math.hypot(u.x - p[0], u.z - p[2]); if (u.mode === "chase" && !u.target && !u.hostile && d < (u.kind === "sniper" ? 170 : 120)) seen = true; if (u.mode === "chase" && !u.target && !u.hostile && d < 1.8 && PL.mode === "foot") close = true; }
   if (inside) seen = true;
+  // déguisement en voiture de police : ils te perdent, sauf si une patrouille s'approche trop (elle te reconnaît), et ça ne marche pas à 6 étoiles
+  if (inCop && GS.wanted <= 5) {
+    const rad = 11 + GS.wanted * 3; let blown = false;
+    for (const c of chasers) if (Math.hypot(c.x - p[0], c.z - p[2]) < rad && Math.abs((c.y || 0) - p[1]) < 5) { blown = true; break; }
+    if (!blown) for (const u of UNITS) if ((u.world || "real") === "real" && u.mode === "chase" && !u.target && !u.hostile && Math.hypot(u.x - p[0], u.z - p[2]) < rad) { blown = true; break; }
+    if (blown) { if ((G.copBlownT || 0) <= 0) toast("Repéré ! Une patrouille t'a reconnu malgré ta couverture.", "#ff5a6a"); G.copBlownT = 6; G.disgT = 0; }
+    else { seen = false; G.disgT = (G.disgT || 0) + dt; if (G.disgT > 9) { G.disgT = 0; setWanted(Math.max(0, GS.wanted - 1)); if (GS.wanted) toast("Tu passes inaperçu dans ta voiture de police…", "#9ad1ff"); } }
+  } else G.disgT = 0;
   if (!seen && (chasers.length || air)) { GS.evade += dt; if (GS.evade > 8 + GS.wanted * 6) { toast("Tu as semé la police !", "#7dff7a"); setWanted(0); } } else GS.evade = 0;
   if (close && playerSpeed() < 2.2) GS.bustT += dt; else GS.bustT = Math.max(0, GS.bustT - dt * 2);
   if (GS.bustT > 2.4) busted();
