@@ -31,7 +31,10 @@ const VT = {
   swatRam: { name: "SWAT bélier", len: 5.2, w: 2.1, h: 1.9, maxV: 55, acc: 9, grip: 10, mass: 2.6, price: 0, noCock: true },
   policeQuad: { name: "Quad de police", len: 2.1, w: 1.25, h: 1.2, maxV: 40, acc: 9, grip: 10, mass: .5, price: 0, noCock: true },
   gunboat: { name: "Vedette de police", len: 11, w: 3.4, h: 2.6, maxV: 30, acc: 6, grip: 2, mass: 8, price: 0, boat: true, noCock: true },
-  sub: { name: "Sous-marin de chasse", len: 13, w: 3.3, h: 2.4, maxV: 22, acc: 4.5, grip: 2, mass: 14, price: 0, boat: true, noCock: true }
+  sub: { name: "Sous-marin de chasse", len: 13, w: 3.3, h: 2.4, maxV: 22, acc: 4.5, grip: 2, mass: 14, price: 0, boat: true, noCock: true },
+  kart: { name: "Kart", len: 2.3, w: 1.35, h: .8, maxV: 48, acc: 9, grip: 11, mass: .25, price: 4000, noCock: true },
+  scooter: { name: "Trottinette électrique", len: 1.2, w: .5, h: 1.15, maxV: 24, acc: 7, grip: 9, mass: .09, price: 900, bike: true, noCock: true },
+  skate: { name: "Skateboard", len: .9, w: .35, h: .35, maxV: 17, acc: 6, grip: 8.5, mass: .08, price: 300, bike: true, noCock: true }
 };
 const PAINTS = [[.85, .85, .86], [.07, .07, .08], [.55, .57, .6], [.62, .07, .07], [.1, .2, .5], [.8, .66, .18], [.2, .35, .25], [.45, .3, .2], [.9, .9, .92]];
 const DIRX = [1, 0, -1, 0], DIRZ = [0, 1, 0, -1], LANE = 2.4;
@@ -68,7 +71,10 @@ const ENG = {
   flameJeep: [200, 2300, [4.0, 2.4, 1.6, 1.2, 1.0], 4.0, 5800, .95, 9, true, .42],
   swatRam: [360, 3200, [4.2, 2.6, 1.7, 1.25, 1.0, .8], 3.3, 6500, .95, 10, true, .41],
   policeQuad: [60, 380, [3.0, 2.1, 1.6, 1.3, 1.1], 4.0, 8500, .6, 9, true, .3],
-  policeMoto: [140, 330, [2.6, 1.9, 1.5, 1.25, 1.08, .96], 3.2, 11000, .45, 10, false, .33]
+  policeMoto: [140, 330, [2.6, 1.9, 1.5, 1.25, 1.08, .96], 3.2, 11000, .45, 10, false, .33],
+  kart: [45, 180, [3.2, 2.2, 1.6, 1.2], 4.2, 9000, .35, 10, false, .22],
+  scooter: [6, 95, [2.6, 1.9], 4.0, 6000, .3, 7, false, .18],
+  skate: [3, 85, [2.2], 4.0, 4000, .3, 6, false, .13]
 };
 const engOf = v => ENG[v.type] || ENG.berline;
 // vitesse max réelle (puissance contre l'air et le roulement, ou régime max sur le dernier rapport)
@@ -329,6 +335,8 @@ function drawVehicle(v, lod = 0) {
   const hl = .35 + ENV.night * 1.6, d = 1 - v.dmg * .3, pc = [v.paint[0] * d, v.paint[1] * d, v.paint[2] * d], PE = -10;
   const rev = v.speed < -.5;
   if (lod >= 2) { pL(F, 0, .55, 0, Wd, .62, L, pc[0], pc[1], pc[2], PE); pL(F, 0, Hh * .8, L * .05, Wd * .86, Hh * .35, L * .45, .06, .07, .08); return; }
+  if ((v.type === "scooter" || v.type === "skate") && typeof drawRideable === "function") { drawRideable(v, F, pc); return; }
+  if (v.type === "kart" && typeof drawKart === "function") { drawKart(v, F, pc); return; }
   if (T.bike) { drawBike(v, F, pc, hl, lod); return; }
   if (v.type === "sub" && typeof drawSub === "function") { drawSub(v, F, pc); return; }
   if (T.boat) { drawBoat(v, F, pc); return; }

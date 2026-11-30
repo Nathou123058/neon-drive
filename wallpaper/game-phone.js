@@ -63,7 +63,7 @@ function rideTo(wp) {
 }
 function autoApp() {
   const it = [];
-  for (const t of ["berline", "suv", "luxe", "sport", "super", "moto"]) {
+  for (const t of ["berline", "suv", "luxe", "sport", "super", "moto", "kart", "scooter", "skate"]) {
     const E = ENG[t], T = VT[t];
     it.push({ label: T.name + " — " + fmt(T.price) + " · " + Math.round(E[0] * 1.36) + " ch · " + Math.round(T.maxV * 3.6) + " km/h" + (GS.myCar && GS.myCar.type === t ? " (à toi)" : ""),
       act: () => { if (GS.myCar && GS.myCar.type === t) { toast("Tu as déjà ce modèle"); return; } buy(T.price + 250, () => { GS.myCar = { type: t, paint: pickR(PAINTS).slice(), neon: null, tune: 1, fly: false }; const v = spawnMyCar(WORLD.venues.find(v => v.kind === "apt")); if (v && G.world === "real") deliverCar(v); toast(T.name + " achetée en ligne (+250 $ de livraison)", "#7dff7a"); }); } });

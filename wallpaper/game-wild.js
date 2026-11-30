@@ -48,6 +48,8 @@ const AIRPORT = { x: -320, z: 858 };                 // terminal sur la promenad
 const ISLAND = { x: -2600, z: 200 };                 // Île Paradis, au large
 // Vague D — feuilles des buissons
 let WILDLEAVES = [];
+// polish — traces de drift + nouveaux véhicules
+let SKIDS = [], WILDRIDE = { spawned: false };
 
 /* ---------- petits utilitaires ---------- */
 function wR(a, b) { return a + Math.random() * (b - a); }
@@ -422,6 +424,7 @@ function wildUpdate(dt) {
     wildReinforce(dt, p);
     playerDive(dt, p);
     hedgeHit(dt); updateLeaves(dt); wildSeaHunt(dt, p);
+    driftFx(dt); updateSkids(dt); wildRideables(dt, p);
   } catch (e) { }
 }
 // tourelles automatiques : visent le joueur et tirent quand il est recherché à proximité d'une base
@@ -635,13 +638,60 @@ function diveHut(x, z) {
   pBox(x - 1.6, 1.4, z, 0, .1, 1.3, .1, .3, .25, .2); pBox(x - 1.6, 2.6, z, 0, .7, .45, .04, .1, .7, .9, .4); // panneau "PLONGÉE"
   for (let k = 0; k < 2; k++) { pBox(x + 1.4, 1.1 + k * .9, z, 0, .35, .4, .12, .1, .1, .12); pSph(x + 1.4, 1.5 + k * .9, z, 0, .2, .25, .2, [.1, .5, .7], .2); } // combinaisons exposées
 }
+/* ===== Polish : drift (traces + fumée) + nouveaux véhicules ===== */
+function driftFx(dt) {
+  if (PL.mode !== "car" || G.world !== "real") return;
+  const v = PL.veh; if (!v || !v.onGround || !v.drift || typeof playerSpeed !== "function" || playerSpeed() < 6) return;
+  const fx = Math.sin(v.yaw), fz = -Math.cos(v.yaw), rx = Math.cos(v.yaw), rz = Math.sin(v.yaw), L = (v.T.len || 4) * .3, Wd = (v.T.w || 1.8) * .4;
+  for (const s of [-1, 1]) {
+    const wx = v.x - fx * L + rx * s * Wd, wz = v.z - fz * L + rz * s * Wd;
+    SKIDS.push({ x: wx, z: wz, yaw: v.yaw, life: 9 });
+    if (typeof SMOKE !== "undefined" && Math.random() < dt * 22) { try { SMOKE.push({ x: wx, y: .12, z: wz, s: .35 + Math.random() * .2, life: 1.1 }); } catch (e) { } }
+  }
+  if (SKIDS.length > 600) SKIDS.splice(0, SKIDS.length - 600);
+}
+function updateSkids(dt) { for (let i = SKIDS.length - 1; i >= 0; i--) { SKIDS[i].life -= dt; if (SKIDS[i].life <= 0) SKIDS.splice(i, 1); } }
+function drawSkids(p) { for (const k of SKIDS) { if (Math.abs(k.x - p[0]) > 70 || Math.abs(k.z - p[2]) > 70) continue; pBox(k.x, .04, k.z, k.yaw, .13, .004, .55, .04, .04, .05, -3); } }
+function drawKart(v, F, pc) {
+  const dk = [.1, .1, .12];
+  pL(F, 0, .22, 0, (v.T.w || 1.35) * .42, .12, (v.T.len || 2.3) * .42, pc[0], pc[1], pc[2], -6);   // châssis plat
+  pL(F, 0, .42, -.2, .3, .35, .45, pc[0] * .9, pc[1] * .9, pc[2] * .9, -5);                         // siège baquet
+  pL(F, 0, .5, -.5, .35, .08, .1, dk[0], dk[1], dk[2]);                                             // dossier
+  for (const [lx, lz] of [[-.55, .7], [.55, .7], [-.6, -.7], [.6, -.7]]) { pLC(F, lx, .18, lz, .16, .18, .18, dk); }  // 4 roues
+  pL(F, 0, .4, .6, .04, .04, .35, dk[0], dk[1], dk[2]); pL(F, 0, .55, .78, .22, .05, .05, .2, .2, .22);              // colonne + volant
+  pL(F, 0, .25, .78, .5, .06, .12, pc[0], pc[1], pc[2]);                                            // museau avant
+  pL(F, 0, .55, -.75, .5, .35, .04, pc[0] * 1.1, pc[1] * 1.1, pc[2] * 1.1);                         // aileron arrière
+  if (v === PL.veh || v.driver) { const lk = v.driver || GS.look; pLC(F, 0, .78, -.15, .22, .25, .22, lk.skin); pLC(F, 0, .55, -.2, .26, .3, .3, lk.jacket || lk.shirt); pLC(F, 0, 1.0, -.15, .2, .22, .22, lk.hat || [.8, .2, .2]); }
+}
+function drawRideable(v, F, pc) {
+  const dk = [.12, .12, .14], skate = v.type === "skate";
+  pL(F, 0, .14, 0, (v.T.w || .5) * .5, .05, (v.T.len || 1.1) * .5, pc[0], pc[1], pc[2], -4);          // plateau
+  for (const lz of [-(v.T.len || 1) * .4, (v.T.len || 1) * .4]) pLC(F, 0, .07, lz, .08, .09, .08, dk); // roues
+  if (skate) { for (const lx of [-.14, .14]) for (const lz of [-(v.T.len) * .4, (v.T.len) * .4]) pLC(F, lx, .06, lz, .06, .07, .06, dk); }
+  else { pSegC(fPt(F, 0, .16, (v.T.len || 1.2) * .42), fPt(F, 0, 1.0, (v.T.len || 1.2) * .42), .05, [.7, .7, .74]);  // guidon vertical
+    pL(F, 0, 1.0, (v.T.len || 1.2) * .42, .28, .05, .05, .15, .15, .17); pL(F, 0, .9, (v.T.len || 1.2) * .42, .1, .12, .05, .3, .7, .9, .4); }
+  if (v === PL.veh || v.driver) { const lk = v.driver || GS.look, top = lk.jacket || lk.shirt;
+    pSegC(fPt(F, 0, .2, 0), fPt(F, 0, .75, 0), .16, lk.pants); pSegC(fPt(F, 0, .7, -.05), fPt(F, 0, 1.25, .02), .22, top);   // jambes + torse debout
+    pLC(F, 0, 1.42, .02, .22, .24, .22, lk.skin); pLC(F, 0, 1.55, 0, .24, .18, .24, lk.hat || [.1, .1, .12]); }
+}
+function wildRideables(dt, p) {
+  if (WILDRIDE.spawned || typeof newVeh !== "function") return;
+  WILDRIDE.spawned = true;
+  try {
+    // trottinettes électriques garées sur les trottoirs de la place, skates et un kart
+    for (const [x, z] of [[40, 70], [-40, 70], [70, 30], [-70, -30], [30, -70]]) { const s = newVeh("scooter", x, z, Math.random() * 6, { paint: pickR([[.2, .7, .9], [.9, .3, .3], [.3, .8, .4], [.9, .8, .2]]) }); void s; }
+    for (const [x, z] of [[20, 60], [-20, 60], [55, 55]]) newVeh("skate", x, z, Math.random() * 6, { paint: pickR([[1, .4, .6], [.4, .6, 1], [1, .8, .3]]) });
+    for (const [x, z] of [[0, 85], [85, 0]]) newVeh("kart", x, z, Math.random() * 6, { paint: pickR([[1, .2, .2], [.2, .4, 1], [1, .8, .1], [.2, .8, .4]]) });
+  } catch (e) { }
+  void dt; void p;
+}
 /* ===== Vague C : aéroport, Île Paradis, intérieur du navire ===== */
 function buildAirport() {
   const X = AIRPORT.x, Z = AIRPORT.z, wall = [.8, .82, .86], glass = [.3, .5, .7], dk = [.3, .32, .36];
   if (WORLD && WORLD.specials) { WORLD.specials.push({ x: X, z: Z, w: 30, d: 14, h: 7 }); WORLD.specials.push({ x: X + 18, z: Z - 3, w: 5, d: 5, h: 17 }); }
-  pBox(X, 3.5, Z, 0, 15, 3.5, 7, wall[0], wall[1], wall[2]); pBox(X, 5.2, Z, 0, 15.4, .3, 7.4, dk[0], dk[1], dk[2]);
-  for (let k = -6; k <= 6; k++) pBox(X + k * 2.2, 2.5, Z + 3.6, 0, .9, 2.2, .1, glass[0], glass[1], glass[2], .4);
-  pBox(X, 7.3, Z, 0, 9, .55, .2, .9, .2, .2, .2); pBox(X, 7.3, Z, 0, .12, .4, 2, 1, 1, 1);               // enseigne
+  pBox(X, 3.5, Z, 0, 15, 3.5, 7, wall[0], wall[1], wall[2]); pBox(X, 5.35, Z, 0, 15.4, .3, 7.4, dk[0], dk[1], dk[2]);
+  for (let k = -3; k <= 3; k++) pBox(X + k * 2, 2.7, Z + 3.52, 0, 1.6, 2.2, .08, glass[0], glass[1], glass[2], .4);   // baies vitrées : SUR la façade, dans la largeur du bâtiment
+  pBox(X, 4.7, Z + 3.56, 0, 8, .9, .08, .9, .2, .2, .2); pBox(X, 4.7, Z + 3.62, 0, 5, .5, .05, 1, 1, 1, .3);          // enseigne AÉROPORT collée à la façade
   pBox(X + 18, 8, Z - 3, 0, 2.5, 16, 2.5, wall[0], wall[1], wall[2]); pBox(X + 18, 16, Z - 3, 0, 3.2, 2.2, 3.2, dk[0], dk[1], dk[2]); pBox(X + 18, 16.3, Z - 3, 0, 3.4, 1.4, 3.4, glass[0], glass[1], glass[2], .4); pSph(X + 18, 17.6, Z - 3, 0, .3, .3, .3, [1, .3, .2], 1.6);
   const px = X - 4, pz = Z + 16; pBox(px, 2, pz, 0, 2, 1.6, 9, .92, .92, .95); pSph(px, 2, pz + 5, 0, 1.6, 1.4, 2.4, [.92, .92, .95]); pBox(px, 2.3, pz - 2, 0, 9, .3, 2.2, .9, .9, .93); pBox(px, 3.4, pz - 4, 0, .2, 2, 1.6, .9, .9, .93);
   pBox(X, .04, Z + 26, 0, 10, .02, 40, .2, .2, .22); for (let k = -4; k <= 4; k++) pBox(X, .06, Z + 12 + k * 4, 0, .8, .01, 1.4, .95, .9, .2, .3);
@@ -649,15 +699,25 @@ function buildAirport() {
 function hut(x, z) { pBox(x, 1.1, z, 0, 2.4, 1.1, 2.2, .55, .4, .25); pBox(x, 2.3, z, .3, 3, .25, 2.8, .7, .5, .25, .1); pBox(x, 1, z + 1.1, 0, .9, 1.4, .1, .25, .15, .1); }
 function tikiBar(x, z) { pBox(x, .8, z, 0, 4, .9, 1.4, .5, .35, .2); pBox(x, 1.4, z, 0, 4.2, .15, 1.6, .4, .28, .16); for (let k = 0; k < 4; k++) pBox(x - 1.5 + k, 2.3, z, 0, .15, 1.8, .15, .4, .3, .18); pBox(x, 3.3, z, .2, 5, .2, 2.4, .6, .45, .2, .1); for (let k = 0; k < 5; k++) pSph(x - 1.6 + k * .8, 1.1, z - .4, 0, .12, .18, .12, [[1, .3, .3], [1, .8, .2], [.3, .7, 1]][k % 3], .3); }
 function buildIsland() {
-  const X = ISLAND.x, Z = ISLAND.z;
-  if (WORLD && WORLD.specials) WORLD.specials.push({ x: X, z: Z, w: 260, d: 260, h: .6 });
-  pBox(X, .3, Z, 0, 130, .5, 130, .88, .82, .6); pBox(X, .36, Z, 0, 92, .3, 92, .3, .62, .3);
-  for (let k = 0; k < 42; k++) { const a = wR(0, 6.28), d = wR(18, 118); palm(X + Math.cos(a) * d, Z + Math.sin(a) * d, Math.random, Math.random() < .5); }
+  const X = ISLAND.x, Z = ISLAND.z, sand = [.88, .82, .6], grass = [.3, .62, .3];
+  if (WORLD && WORLD.specials) WORLD.specials.push({ x: X, z: Z, w: 210, d: 210, h: .6 });
+  // côte ARRONDIE : taches de sable et d'herbe qui se chevauchent (plus de bord carré)
+  for (const [ox, oz, rr] of [[0, 0, 72], [45, 25, 46], [-38, 28, 42], [22, -44, 44], [-32, -34, 40], [58, -12, 32], [-58, 8, 34], [5, 58, 34]]) pSph(X + ox, .3, Z + oz, 0, rr, .5, rr * .92, sand);
+  for (const [ox, oz, rr] of [[0, 0, 50], [28, 16, 32], [-26, 20, 30], [16, -30, 32], [-24, -22, 26]]) pSph(X + ox, .4, Z + oz, 0, rr, .4, rr * .92, grass);
+  for (const [ox, oz] of [[-8, -4], [12, 8]]) pSph(X + ox, .5, Z + oz, 0, 15, 5, 15, [.26, .54, .26]);   // petites collines
+  for (let k = 0; k < 44; k++) { if (Math.random() < .12) continue; const a = wR(0, 6.28), d = wR(14, 92); palm(X + Math.cos(a) * d, Z + Math.sin(a) * d, Math.random, Math.random() < .5); }
   for (const [ox, oz] of [[-30, -20], [25, -30], [-10, 30], [40, 20]]) hut(X + ox, Z + oz);
   tikiBar(X - 5, Z - 5);
-  pBox(X, .62, Z + 70, 0, 8, .04, 50, .2, .2, .22); const px = X, pz = Z + 55; pBox(px, 1.4, pz, 0, 1.6, 1.2, 7, .9, .9, .93); pSph(px, 1.4, pz + 4, 0, 1.3, 1.1, 2, [.9, .9, .93]); pBox(px, 1.6, pz - 1.5, 0, 7, .25, 1.8, .9, .9, .93);
-  pBox(X + 55, 1, Z + 45, .4, 1.2, .8, .8, .5, .35, .15); pBox(X + 55, 1.6, Z + 45, .4, 1.2, .4, .8, .85, .68, .2, .6);
-  pBox(X, 2.2, Z - 60, 0, .1, 2, .1, .3, .2, .1); pBox(X, 3.4, Z - 60, 0, 3, .6, .1, 1, .85, .4, .3);
+  pBox(X, .62, Z + 55, 0, 8, .04, 44, .2, .2, .22); const px = X, pz = Z + 52; pBox(px, 1.4, pz, 0, 1.6, 1.2, 7, .9, .9, .93); pSph(px, 1.4, pz + 4, 0, 1.3, 1.1, 2, [.9, .9, .93]); pBox(px, 1.6, pz - 1.5, 0, 7, .25, 1.8, .9, .9, .93);
+  pBox(X + 55, 1, Z + 40, .4, 1.2, .8, .8, .5, .35, .15); pBox(X + 55, 1.6, Z + 40, .4, 1.2, .4, .8, .85, .68, .2, .6);
+  pBox(X, 2.2, Z - 58, 0, .1, 2, .1, .3, .2, .1); pBox(X, 3.4, Z - 58, 0, 3, .6, .1, 1, .85, .4, .3);
+  // petites îles voisines rondes (décor)
+  for (const [ox, oz, rr] of [[-175, 95, 34], [160, -125, 42], [45, 185, 26]]) {
+    if (WORLD && WORLD.specials) WORLD.specials.push({ x: X + ox, z: Z + oz, w: rr * 1.5, d: rr * 1.5, h: .5 });
+    for (const [bx, bz, br] of [[0, 0, rr], [rr * .4, rr * .2, rr * .6], [-rr * .35, rr * .25, rr * .55]]) pSph(X + ox + bx, .3, Z + oz + bz, 0, br, .45, br * .9, sand);
+    pSph(X + ox, .4, Z + oz, 0, rr * .5, .35, rr * .5, grass);
+    for (let k = 0; k < 6; k++) { const a = wR(0, 6.28), d = wR(5, rr * .6); palm(X + ox + Math.cos(a) * d, Z + oz + Math.sin(a) * d, Math.random, Math.random() < .5); }
+  }
 }
 function buildWarshipInterior(I, v, room, box, deco, npc, lamps) {
   const metal = [.3, .34, .38], wall = [.26, .3, .34], ceil = [.4, .44, .48], screen = [.15, .5, .7];
@@ -804,7 +864,7 @@ function updateWarshipGuards(dt, p) {
 function wildOffers(offer, p) {
   try {
     if (G.world === "real") {   // aéroport / île : accessible à pied ou en voiture
-      if (Math.hypot(p[0] - AIRPORT.x, p[2] - AIRPORT.z) < 8) offer("✈ Voyager vers l'Île Paradis — 5 000 $", () => { if (typeof buy === "function") buy(5000, () => { bigMsg("ÎLE PARADIS"); travelTo(ISLAND.x, ISLAND.z + 90, "EN VOL…"); }); }, 1.4);
+      if (Math.hypot(p[0] - AIRPORT.x, p[2] - AIRPORT.z) < 8) offer("✈ Voyager vers l'Île Paradis — 5 000 $", () => { if (typeof buy === "function") buy(5000, () => { bigMsg("ÎLE PARADIS"); travelTo(ISLAND.x, ISLAND.z + 30, "EN VOL…"); }); }, 1.4);
       if (Math.hypot(p[0] - ISLAND.x, p[2] - (ISLAND.z + 55)) < 11) offer("✈ Rentrer à Port-Corail", () => travelTo(AIRPORT.x, AIRPORT.z + 8, "RETOUR…"), 1.4);
     }
     if (G.world !== "real" || PL.mode !== "foot") {
@@ -886,6 +946,7 @@ function wildDraw(cam) {
     drawWildExtras(p);
     aquaDraw(p);
     drawLeaves(p);
+    drawSkids(p);
     // matelots sur le pont du navire
     if (WILDSHIPUNITS.length && typeof drawHuman === "function") {
       for (const g of WILDSHIPUNITS) { const lk = { skin: [.8, .62, .5], shirt: [.9, .9, .92], pants: [.15, .2, .35], hair: [.1, .1, .1], shoes: [.1, .1, .1], hairStyle: "short", hat: [.9, .9, .92], top: "tee", h: 1, wide: 1 };
