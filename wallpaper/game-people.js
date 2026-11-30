@@ -174,7 +174,7 @@ function collideFoot() {
   const r = .35;
   forBoxes(PL.x, PL.z, (bx, bz, bw, bd, bh) => {
     const hx = bw / 2, hz = bd / 2; if (PL.y >= bh - .05) return;
-    if (Math.abs(PL.x - bx) < hx && Math.abs(PL.z - bz) < hz && PL.y > bh - 1.2 && PL.vy <= 0) { PL.y = bh; PL.vy = 0; PL.onGround = true; return; }
+    if (Math.abs(PL.x - bx) < hx && Math.abs(PL.z - bz) < hz && PL.y > bh - 1.2 && PL.vy <= 0) { PL.y = bh; PL.vy = 0; PL.onGround = true; if (PL.para) { PL.para = false; toast("Atterrissage sur le toit !"); } return; }
     const cx = clamp(PL.x, bx - hx, bx + hx), cz = clamp(PL.z, bz - hz, bz + hz); let dx = PL.x - cx, dz = PL.z - cz; const d = Math.hypot(dx, dz);
     if (d >= r) return;
     if (d < 1e-4) { if (hx - Math.abs(PL.x - bx) < hz - Math.abs(PL.z - bz)) PL.x = bx + (Math.sign(PL.x - bx) || 1) * (hx + r); else PL.z = bz + (Math.sign(PL.z - bz) || 1) * (hz + r); return; }

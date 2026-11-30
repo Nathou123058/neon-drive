@@ -16,6 +16,13 @@ const CARR = { x: -40, z: 1250, deckY: 4.0, hullW: 38, hullL: 150, islandZ: 1240
 const NZONE = { x0: -345, x1: 430, z0: 1080, z1: 1335 };                                 // zone militaire navale interdite
 function inNavyZone(x, z) { return x > NZONE.x0 && x < NZONE.x1 && z > NZONE.z0 && z < NZONE.z1; }
 let WILDSHIPUNITS = [], WILDNAVY = { snipers: [], subs: [], spawned: false };
+// tourelles automatiques : sur le navire, le porte-avions, la base sous-marine ET la base militaire terrestre
+const TURRETS = [
+  { x: NAVY.x, y: NAVY.deckY + 1.1, z: NAVY.z + 42 }, { x: NAVY.x, y: NAVY.deckY + 1.1, z: NAVY.z - 32 },
+  { x: CARR.x + CARR.hullW / 2 - 4, y: CARR.deckY + 1.1, z: CARR.z - 34 }, { x: CARR.x - 9, y: CARR.deckY + 1.1, z: CARR.z + 52 },
+  { x: SUBB.x, y: 11.6, z: SUBB.z - 4 },
+  { x: -650, y: 5, z: -650, land: true }, { x: -540, y: 5, z: -770, land: true }, { x: -760, y: 5, z: -540, land: true }
+];
 
 /* ---------- petits utilitaires ---------- */
 function wR(a, b) { return a + Math.random() * (b - a); }
@@ -377,7 +384,36 @@ function wildUpdate(dt) {
     const inSub = PL.mode === "car" && PL.veh && PL.veh.type === "sub";
     if (inSub && !G.subTip) { G.subTip = 1; toast("Sous-marin : ESPACE pour plonger sous l'eau, T pour remonter.", "#8fe"); }
     subOverlay(inSub && !!PL.veh.submerged);
+    wildTurrets(dt, p);
   } catch (e) { }
+}
+// tourelles automatiques : visent le joueur et tirent quand il est recherché à proximité d'une base
+function wildTurrets(dt, p) {
+  const docsStolen = GS.navy && (GS.navy.shipDay === GS.day || GS.navy.nukeDay === GS.day || GS.navy.subDay === GS.day);
+  for (const T of TURRETS) {
+    const dx = p[0] - T.x, dz = p[2] - T.z, d = Math.hypot(dx, dz);
+    T.aim = Math.atan2(dx, -dz); T.flash = Math.max(0, (T.flash || 0) - dt);
+    const active = G.world === "real" && d < 170 && ((GS.wanted || 0) >= 2 || docsStolen);
+    if (!active) { T.t = 1; continue; }
+    T.t = (T.t || 1) - dt;
+    if (T.t <= 0) {
+      T.t = 0.5 + Math.random() * 0.5; T.flash = .08;
+      try { shootFx([T.x, T.y + .3, T.z], [p[0] + rnd(-1.5, 1.5), (p[1] || 0) + 1, p[2] + rnd(-1.5, 1.5)], true); if (typeof gunSound === "function" && typeof WEAPONS !== "undefined") gunSound(WEAPONS.rifle); } catch (e) { }
+      if (Math.random() < .16 * (1 - d / 170) + .04 && typeof gotShot === "function") gotShot(7, "tourelle automatique");
+    }
+  }
+}
+function drawTurrets(p) {
+  const base = [.22, .24, .27], steel = [.4, .43, .47];
+  for (const T of TURRETS) {
+    if (Math.abs(T.x - p[0]) > 180 || Math.abs(T.z - p[2]) > 180) continue;
+    const yaw = T.aim || 0, fx = Math.sin(yaw), fz = -Math.cos(yaw), hot = (T.flash || 0) > 0;
+    pBox(T.x, T.y - 1.1, T.z, 0, .55, 1.2, .55, base[0], base[1], base[2]);               // socle
+    pSph(T.x, T.y, T.z, yaw, .85, .7, .85, steel);                                         // tête pivotante
+    pBox(T.x + fx * 1.1, T.y + .25, T.z - fz * 1.1, yaw, .13, .13, 1.1, .12, .12, .14);     // canon
+    if (hot) pSph(T.x + fx * 2.2, T.y + .25, T.z - fz * 2.2, 0, .3, .3, .3, [1, .8, .2], 2.5); // éclair de tir
+    pSph(T.x, T.y + .55, T.z, 0, .12, .12, .12, hot ? [1, .3, .2] : [.9, .2, .15], hot ? 2 : .6); // voyant
+  }
 }
 function navyDefense(dt, p, nz) {
   // sous-marins PILOTABLES amarrés près de la plateforme (spawn une seule fois quand on approche)
@@ -527,6 +563,7 @@ function wildDraw(cam) {
     const p = playerPos();
     for (const a of ANIMALS) { if (a.state === "gone") continue; if (Math.hypot(a.x - p[0], a.z - p[2]) > 150) continue; drawAnimal(a); }
     if (PET) drawDog(PET.x, PET.y, PET.z, PET.yaw, PET.col, PET.ph, PET.moving);
+    drawTurrets(p);
     // matelots sur le pont du navire
     if (WILDSHIPUNITS.length && typeof drawHuman === "function") {
       for (const g of WILDSHIPUNITS) { const lk = { skin: [.8, .62, .5], shirt: [.9, .9, .92], pants: [.15, .2, .35], hair: [.1, .1, .1], shoes: [.1, .1, .1], hairStyle: "short", hat: [.9, .9, .92], top: "tee", h: 1, wide: 1 };
