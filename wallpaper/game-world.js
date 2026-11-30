@@ -73,7 +73,7 @@ function genIsland() {
   const stat = { d: new Float32Array(52000 * 20), n: 0, max: 52000 }; PRI.n = 0; WORLD.driveways = [];
   WORLD.villas = []; WORLD.indus = []; WORLD.chimneys = []; WORLD.richCars = []; WORLD.poleProps = {};
   if (typeof PROPS !== "undefined") { PROPS.length = 0; for (const k in PGRID) delete PGRID[k]; }
-  WORLD.lots = []; WORLD.venues = []; WORLD.parks = []; WORLD.parkings = []; WORLD.specials = []; WORLD.parkSpots = [];
+  WORLD.lots = []; WORLD.venues = []; WORLD.parks = []; WORLD.parkings = []; WORLD.specials = []; WORLD.parkSpots = []; WORLD.hedges = [];
   const venueAt = {}; for (const v of VENUE_DEFS) venueAt[v.lot[0] + "," + v.lot[1]] = v;
   const special = { "13,13": 5, "2,11": 5 };                 // deux skateparks
   const addB = (list, x, z, w, d, h, style, band = 0) => { list.push({ x, z, w, d, h }); inst.push(x, z, w, d, h, r() * 100, (style + .5) / 6, band); };
@@ -320,7 +320,7 @@ function house(h, lot, r) {
   for (const [a0, a1] of segs) {
     let parts = [[a0, a1]]; if (gap2 !== null) parts = parts.flatMap(([u0, u1]) => gap2 - 2 > u0 && gap2 + 2 < u1 ? [[u0, gap2 - 2], [gap2 + 2, u1]] : gap2 - 2 <= u0 && gap2 + 2 >= u1 ? [] : gap2 - 2 <= u0 && gap2 + 2 > u0 ? [[gap2 + 2, u1]] : gap2 + 2 >= u1 && gap2 - 2 < u1 ? [[u0, gap2 - 2]] : [[u0, u1]]);
     for (const [u0, u1] of parts) { if (u1 - u0 < .5) continue; const c = (u0 + u1) / 2, x = h.nx ? bnd - h.nx * .4 : h.cx + c, z = h.nx ? h.cz + c : bnd - h.nz * .4;
-      pBox(x, .45, z, dy, u1 - u0, .9, .7, .18, .36, .14, -4); }
+      pBox(x, .45, z, dy, u1 - u0, .9, .7, .18, .36, .14, -4); if (WORLD.hedges) WORLD.hedges.push({ x, z, r: Math.max(u1 - u0, .7) / 2 + .6 }); }
   }
   if (r() < .5) tree(h.x - h.nx * (h.fd / 2 + 4.5) + h.tx * 3, h.z - h.nz * (h.fd / 2 + 4.5) + h.tz * 3, .9, r() * 3);
 }

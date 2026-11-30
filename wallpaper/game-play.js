@@ -148,6 +148,7 @@ function buildInterior(v) {
   } else if (v.kind === "police") { buildPolice(I, v, room, box, deco, npc, lamps);
   } else if (v.kind === "prison") { buildPrison(I, v, room, box, deco, npc, lamps);
   } else if (v.kind === "subbase") { if (typeof buildSubBase === "function") buildSubBase(I, v, room, box, deco, npc, lamps);
+  } else if (v.kind === "warship") { if (typeof buildWarshipInterior === "function") buildWarshipInterior(I, v, room, box, deco, npc, lamps);
   } else if (v.kind === "bank") {
     buildBank(I, room, box, deco, npc, lamps);
     for (const x of [-12, -4, 4, 12]) I.boxes.push({ x, z: -2, w: 1, d: 1 });

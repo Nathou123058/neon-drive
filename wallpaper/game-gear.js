@@ -235,8 +235,8 @@ function seaPolice(dt) {
 const MISS = [];
 function jetHunters(dt) {
   const me = PL.mode === "car" && PL.veh.T.jet && !PL.veh.onGround ? PL.veh : null, list = VEHS.filter(v => v.ai && v.ai.mode === "dog");
-  if (me && GS.wanted >= 4 && list.length < 2 && (G.dogT = (G.dogT || 3) - dt) <= 0) {
-    G.dogT = 12; const a = Math.random() * 6.28, v = newVeh("jet", me.x + Math.cos(a) * 1200, me.z + Math.sin(a) * 1200, 0, { unit: true, paint: [.3, .32, .35] });
+  if (me && GS.wanted >= 4 && list.length < (GS.wanted >= 6 ? 4 : 3) && (G.dogT = (G.dogT || 3) - dt) <= 0) {
+    G.dogT = GS.wanted >= 6 ? 6 : 9; const a = Math.random() * 6.28, v = newVeh("jet", me.x + Math.cos(a) * 1200, me.z + Math.sin(a) * 1200, 0, { unit: true, paint: [.3, .32, .35] });
     Object.assign(v, { y: Math.max(150, me.y + 50), speed: 170, onGround: false, throttle: 1 }); v.ai = { mode: "dog", t: 0, fireT: 6 }; v.yaw = yawTo(me.x - v.x, me.z - v.z);
     toast("Des chasseurs de l'armée décollent pour t'abattre !", "#ff5a6a");
   }
@@ -252,7 +252,7 @@ function jetHunters(dt) {
     v.x += v.vx * dt; v.z += v.vz * dt; v.y = Math.max(60, v.y + v.vy * dt); v.throttle = 1;
     if (me && GS.wanted >= 4) {
       const d = Math.hypot(me.x - v.x, me.y - v.y, me.z - v.z), face = Math.abs(angDiff(yawTo(me.x - v.x, me.z - v.z), v.yaw));
-      if ((ai.fireT -= dt) <= 0 && d < 750 && face < .5) { ai.fireT = 7 + Math.random() * 3; MISS.push({ x: v.x, y: v.y - 1, z: v.z, yaw: v.yaw, pitch: v.pitch, s: 230, t: 12, lock: true }); toast("MISSILE ! Vire fort pour l'esquiver !", "#ff5a6a"); }
+      if ((ai.fireT -= dt) <= 0 && d < 850 && face < .6) { ai.fireT = (GS.wanted >= 6 ? 3 : 5) + Math.random() * 2; MISS.push({ x: v.x, y: v.y - 1, z: v.z, yaw: v.yaw, pitch: v.pitch, s: 230, t: 12, lock: true }); toast("MISSILE ! Vire fort pour l'esquiver !", "#ff5a6a"); }
     } else if (ai.t > 25 && !nearCam(v, 900)) { VEHS.splice(VEHS.indexOf(v), 1); }
   }
 }

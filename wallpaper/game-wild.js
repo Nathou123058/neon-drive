@@ -43,6 +43,11 @@ const WILDGUN = { dogcop: "pistol", rocket: "rifle", minigun: "rifle", jetpack: 
 // Vague B — plongée sous-marine
 const DIVESHOP = { x: 360, z: 902 };
 let AQUA = [], POOLS = [], PDIVE = { d: 0, tip: false, buyTip: false };
+// Vague C — aéroport + île + intérieur du navire
+const AIRPORT = { x: -320, z: 858 };                 // terminal sur la promenade de la plage
+const ISLAND = { x: -2600, z: 200 };                 // Île Paradis, au large
+// Vague D — feuilles des buissons
+let WILDLEAVES = [];
 
 /* ---------- petits utilitaires ---------- */
 function wR(a, b) { return a + Math.random() * (b - a); }
@@ -93,6 +98,11 @@ function decorateWild(r) {
     diveHut(DIVESHOP.x, DIVESHOP.z);
     POOLS = []; if (WORLD && WORLD.villas) for (const v of WORLD.villas) if (v.pool) POOLS.push([v.pool[0], v.pool[1], 4.5]);
     for (let k = 0; k < 70; k++) { const a = wR(0, 6.28), d = 915 + wR(0, 200), cx = Math.cos(a) * d, cz = Math.sin(a) * d; if (Math.max(Math.abs(cx), Math.abs(cz)) < 905) continue; coral(cx, -8.6, cz); }
+    // ---- AÉROPORT (promenade) + ÎLE PARADIS au large ----
+    buildAirport(); buildIsland();
+    if (WORLD && WORLD.venues && !WORLD.venues.some(v => v.kind === "warship")) {
+      WORLD.venues.push({ kind: "warship", name: "Navire de guerre", icon: "🚢", door: [NAVY.x, NAVY.z + 10], nx: 0, nz: 1, yaw: Math.PI, col: [.6, .66, .72], id: "warship", lot: { i: 1, j: 1 } });
+    }
     for (let k = 0; k < 20; k++) { const gx = 300 + wR(-260, 260), gz = 900 + wR(-4, 10); pBox(gx, .25, gz, wR(0, 6), wR(.3, .7), .25, wR(.3, .7), .92, .88, .72); } // galets/rochers
 
     // ---- NAVIRE DE GUERRE au large ----
@@ -411,6 +421,7 @@ function wildUpdate(dt) {
     wildTurrets(dt, p);
     wildReinforce(dt, p);
     playerDive(dt, p);
+    hedgeHit(dt); updateLeaves(dt); wildSeaHunt(dt, p);
   } catch (e) { }
 }
 // tourelles automatiques : visent le joueur et tirent quand il est recherché à proximité d'une base
@@ -619,6 +630,86 @@ function diveHut(x, z) {
   pBox(x - 1.6, 1.4, z, 0, .1, 1.3, .1, .3, .25, .2); pBox(x - 1.6, 2.6, z, 0, .7, .45, .04, .1, .7, .9, .4); // panneau "PLONGÉE"
   for (let k = 0; k < 2; k++) { pBox(x + 1.4, 1.1 + k * .9, z, 0, .35, .4, .12, .1, .1, .12); pSph(x + 1.4, 1.5 + k * .9, z, 0, .2, .25, .2, [.1, .5, .7], .2); } // combinaisons exposées
 }
+/* ===== Vague C : aéroport, Île Paradis, intérieur du navire ===== */
+function buildAirport() {
+  const X = AIRPORT.x, Z = AIRPORT.z, wall = [.8, .82, .86], glass = [.3, .5, .7], dk = [.3, .32, .36];
+  if (WORLD && WORLD.specials) { WORLD.specials.push({ x: X, z: Z, w: 30, d: 14, h: 7 }); WORLD.specials.push({ x: X + 18, z: Z - 3, w: 5, d: 5, h: 17 }); }
+  pBox(X, 3.5, Z, 0, 15, 3.5, 7, wall[0], wall[1], wall[2]); pBox(X, 5.2, Z, 0, 15.4, .3, 7.4, dk[0], dk[1], dk[2]);
+  for (let k = -6; k <= 6; k++) pBox(X + k * 2.2, 2.5, Z + 3.6, 0, .9, 2.2, .1, glass[0], glass[1], glass[2], .4);
+  pBox(X, 7.3, Z, 0, 9, .55, .2, .9, .2, .2, .2); pBox(X, 7.3, Z, 0, .12, .4, 2, 1, 1, 1);               // enseigne
+  pBox(X + 18, 8, Z - 3, 0, 2.5, 16, 2.5, wall[0], wall[1], wall[2]); pBox(X + 18, 16, Z - 3, 0, 3.2, 2.2, 3.2, dk[0], dk[1], dk[2]); pBox(X + 18, 16.3, Z - 3, 0, 3.4, 1.4, 3.4, glass[0], glass[1], glass[2], .4); pSph(X + 18, 17.6, Z - 3, 0, .3, .3, .3, [1, .3, .2], 1.6);
+  const px = X - 4, pz = Z + 16; pBox(px, 2, pz, 0, 2, 1.6, 9, .92, .92, .95); pSph(px, 2, pz + 5, 0, 1.6, 1.4, 2.4, [.92, .92, .95]); pBox(px, 2.3, pz - 2, 0, 9, .3, 2.2, .9, .9, .93); pBox(px, 3.4, pz - 4, 0, .2, 2, 1.6, .9, .9, .93);
+  pBox(X, .04, Z + 26, 0, 10, .02, 40, .2, .2, .22); for (let k = -4; k <= 4; k++) pBox(X, .06, Z + 12 + k * 4, 0, .8, .01, 1.4, .95, .9, .2, .3);
+}
+function hut(x, z) { pBox(x, 1.1, z, 0, 2.4, 1.1, 2.2, .55, .4, .25); pBox(x, 2.3, z, .3, 3, .25, 2.8, .7, .5, .25, .1); pBox(x, 1, z + 1.1, 0, .9, 1.4, .1, .25, .15, .1); }
+function tikiBar(x, z) { pBox(x, .8, z, 0, 4, .9, 1.4, .5, .35, .2); pBox(x, 1.4, z, 0, 4.2, .15, 1.6, .4, .28, .16); for (let k = 0; k < 4; k++) pBox(x - 1.5 + k, 2.3, z, 0, .15, 1.8, .15, .4, .3, .18); pBox(x, 3.3, z, .2, 5, .2, 2.4, .6, .45, .2, .1); for (let k = 0; k < 5; k++) pSph(x - 1.6 + k * .8, 1.1, z - .4, 0, .12, .18, .12, [[1, .3, .3], [1, .8, .2], [.3, .7, 1]][k % 3], .3); }
+function buildIsland() {
+  const X = ISLAND.x, Z = ISLAND.z;
+  if (WORLD && WORLD.specials) WORLD.specials.push({ x: X, z: Z, w: 260, d: 260, h: .6 });
+  pBox(X, .3, Z, 0, 130, .5, 130, .88, .82, .6); pBox(X, .36, Z, 0, 92, .3, 92, .3, .62, .3);
+  for (let k = 0; k < 42; k++) { const a = wR(0, 6.28), d = wR(18, 118); palm(X + Math.cos(a) * d, Z + Math.sin(a) * d, Math.random, Math.random() < .5); }
+  for (const [ox, oz] of [[-30, -20], [25, -30], [-10, 30], [40, 20]]) hut(X + ox, Z + oz);
+  tikiBar(X - 5, Z - 5);
+  pBox(X, .62, Z + 70, 0, 8, .04, 50, .2, .2, .22); const px = X, pz = Z + 55; pBox(px, 1.4, pz, 0, 1.6, 1.2, 7, .9, .9, .93); pSph(px, 1.4, pz + 4, 0, 1.3, 1.1, 2, [.9, .9, .93]); pBox(px, 1.6, pz - 1.5, 0, 7, .25, 1.8, .9, .9, .93);
+  pBox(X + 55, 1, Z + 45, .4, 1.2, .8, .8, .5, .35, .15); pBox(X + 55, 1.6, Z + 45, .4, 1.2, .4, .8, .85, .68, .2, .6);
+  pBox(X, 2.2, Z - 60, 0, .1, 2, .1, .3, .2, .1); pBox(X, 3.4, Z - 60, 0, 3, .6, .1, 1, .85, .4, .3);
+}
+function buildWarshipInterior(I, v, room, box, deco, npc, lamps) {
+  const metal = [.3, .34, .38], wall = [.26, .3, .34], ceil = [.4, .44, .48], screen = [.15, .5, .7];
+  room(50, 34, 6, metal, wall, ceil, -3, -2);
+  lamps([-18, -6, 6, 18], [-10, 0, 10], 6);
+  deco(() => { for (let k = -4; k <= 4; k++) pBox(k * 5, 5.6, 0, 0, .18, .18, 32, .5, .45, .3); for (const sx of [-24, 24]) pBox(sx, 2, 0, 0, .15, .15, 32, .55, .5, .35); });
+  deco(() => { pBox(0, 3.4, -16.5, 0, 16, 4, .2, screen[0], screen[1], screen[2], .5); for (let k = 0; k < 8; k++) pBox(-7 + k * 2, 3.4, -16.3, 0, .9, 1.2, .1, Math.sin(G.t + k) > 0 ? .2 : .6, .8, .9, .6); });
+  for (let k = -2; k <= 2; k++) { box(k * 4, -12, 3, 1.2, 1.2, [.2, .22, .26]); deco(() => { for (let j = 0; j < 4; j++) pBox(k * 4 - 1 + j * .6, 1.4, -12, -.5, .22, .14, .3, j % 2 ? .2 : .9, .9, .3, .6); }); }
+  npc(-8, -13, 0, "idle"); npc(0, -13, 0, "idle"); npc(8, -13, 0, "idle");
+  box(0, 2, 7, 3, 1, [.3, .22, .15]); deco(() => { pBox(0, 1.6, 2, 0, 6.6, .12, 2.6, .35, .26, .18); pBox(0, 2.5, 2, 0, 3, .05, 1.6, .2, .7, .9, .8); });
+  for (const [cx, cz] of [[-2.6, 0], [0, 0], [2.6, 0], [-2.6, 4], [0, 4], [2.6, 4]]) box(cx, cz, .7, .7, 1, [.25, .25, .28]);
+  npc(-2.6, 4, Math.PI, "idle"); npc(2.6, 0, 0, "idle");
+  for (const sx of [-22, 22]) for (let k = 0; k < 3; k++) { box(sx, -8 + k * 5, 1, 4, 2, [.32, .34, .4]); deco(() => pBox(sx + (sx < 0 ? .6 : -.6), 1.2, -8 + k * 5, 0, .1, 2, 3.6, .4, .44, .5)); }
+  deco(() => { pBox(14, 2, 12, 0, 3, 2, 3, .3, .32, .36); pBox(14, 2.5, 15, 0, .3, .3, 4, .2, .2, .22); });
+  I.stations.push({ x: 0, z: -15, label: () => (GS.navy && GS.navy.shipDay === GS.day) ? "Documents déjà volés aujourd'hui" : "Voler les documents secrets (salle de contrôle)", act: () => { if (typeof stealWarshipDocs === "function") stealWarshipDocs(); } });
+  I.stations.push({ x: 0, z: 15, label: "Remonter sur le pont", act: () => { try { exitInterior(); } catch (e) { } try { if (typeof boardWarship === "function") boardWarship(); } catch (e) { } } });
+}
+function travelTo(x, z, name) {
+  const go = () => { try { if (PL.mode === "car" && typeof leaveVehicleQuiet === "function") leaveVehicleQuiet(); } catch (e) { } Object.assign(PL, { x, z, y: 1, vx: 0, vz: 0, vy: 0, down: 0, swim: false, para: false }); try { if (typeof CAMS !== "undefined") CAMS.pos = null; } catch (e) { } };
+  if (typeof fadeTo === "function") fadeTo(name, go, 1); else go();
+}
+/* ===== Vague D : buissons (feuilles) + sous-marins de chasse à 6★ ===== */
+function hedgeHit(dt) {
+  if (PL.mode !== "car" || G.world !== "real" || !WORLD.hedges) return;
+  const v = PL.veh; if (typeof playerSpeed !== "function" || playerSpeed() < 6) return;
+  for (const h of WORLD.hedges) { if (Math.abs(v.x - h.x) > h.r + 1 || Math.abs(v.z - h.z) > h.r + 1) continue;
+    if (Math.hypot(v.x - h.x, v.z - h.z) < h.r) { v.vx *= .8; v.vz *= .8; v.speed *= .8;
+      for (let k = 0; k < 3; k++) WILDLEAVES.push({ x: v.x + rnd(-1.2, 1.2), y: .8 + rnd(0, 1.2), z: v.z + rnd(-1.2, 1.2), vx: rnd(-2.5, 2.5), vy: rnd(1.5, 3.5), vz: rnd(-2.5, 2.5), life: 1.5, col: [.2 + Math.random() * .2, .45 + Math.random() * .3, .14], rot: Math.random() * 6, rs: rnd(-6, 6) });
+      break; }
+  }
+  void dt;
+}
+function updateLeaves(dt) {
+  for (let i = WILDLEAVES.length - 1; i >= 0; i--) { const l = WILDLEAVES[i]; l.life -= dt; if (l.life <= 0) { WILDLEAVES.splice(i, 1); continue; }
+    l.vy -= 5 * dt; l.vx *= .96; l.vz *= .96; l.x += l.vx * dt; l.y += l.vy * dt; l.z += l.vz * dt; l.rot += l.rs * dt; if (l.y < .06) { l.y = .06; l.vy = 0; } }
+}
+function drawLeaves(p) { for (const l of WILDLEAVES) { if (Math.abs(l.x - p[0]) > 60 || Math.abs(l.z - p[2]) > 60) continue; pBox(l.x, l.y, l.z, l.rot, .12, .02, .18, l.col[0], l.col[1], l.col[2], -2); } }
+function wildSeaHunt(dt, p) {
+  const jetSea = PL.mode === "car" && PL.veh && PL.veh.T.jet && !PL.veh.onGround;
+  const nearWater = typeof groundInfo === "function" && groundInfo(p[0], p[2], 0).water;
+  const onWater = (PL.mode === "car" && PL.veh && PL.veh.T.boat) || (PL.mode === "foot" && PL.swim) || jetSea || nearWater;
+  const active = (GS.wanted || 0) >= 6 && G.world === "real" && onWater;
+  WILDNAVY.hunt = WILDNAVY.hunt || []; const subs = WILDNAVY.hunt;
+  if (active && subs.length < 2 && (G.subHuntT = (G.subHuntT || 0) - dt) <= 0 && typeof newVeh === "function") {
+    G.subHuntT = 5;
+    for (let t = 0; t < 30; t++) { const a = Math.random() * 6.28, d = 170 + Math.random() * 130, x = p[0] + Math.cos(a) * d, z = p[2] + Math.sin(a) * d; if (groundInfo(x, z, 0).water) { const s = newVeh("sub", x, z, 0, { paint: [.1, .13, .12] }); s.hunter = true; s.ai = { mode: "sea" }; subs.push(s); if (subs.length === 1) toast("Des sous-marins de chasse te traquent !", "#ff5a6a"); break; } }
+  }
+  for (let i = subs.length - 1; i >= 0; i--) { const s = subs[i];
+    if (VEHS.indexOf(s) < 0) { subs.splice(i, 1); continue; }
+    if (!active) { const k = VEHS.indexOf(s); if (k >= 0) VEHS.splice(k, 1); subs.splice(i, 1); continue; }
+    const dx = p[0] - s.x, dz = p[2] - s.z, d = Math.hypot(dx, dz) || 1, want = Math.atan2(dx, -dz), sp = clamp(d * .4, 6, 20);
+    let da = ((want - s.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI; s.yaw += clamp(da, -1, 1) * dt * .8;
+    const nx = s.x + Math.sin(s.yaw) * sp * dt, nz = s.z - Math.cos(s.yaw) * sp * dt; if (groundInfo(nx, nz, 0).water) { s.x = nx; s.z = nz; }
+    s.y = Math.sin(G.t * 1.5 + (s.id || 0)) * .1; s.speed = sp; s.vx = Math.sin(s.yaw) * sp; s.vz = -Math.cos(s.yaw) * sp; s.onGround = true;
+    s.fireT = (s.fireT || 1) - dt; if (s.fireT <= 0 && d < 130) { s.fireT = 1 + Math.random(); try { shootFx([s.x, s.y + 2, s.z], [p[0] + rnd(-2, 2), (p[1] || 0) + 1, p[2] + rnd(-2, 2)], true); if (typeof gunSound === "function") gunSound(WEAPONS.rifle); } catch (e) { } if (Math.random() < .14 && typeof gotShot === "function") gotShot(10, "tir de sous-marin de chasse"); }
+  }
+}
 function navyDefense(dt, p, nz) {
   // sous-marins PILOTABLES amarrés près de la plateforme (spawn une seule fois quand on approche)
   if (!WILDNAVY.spawned && Math.abs(p[0] - SUBB.x) < 700 && Math.abs(p[2] - SUBB.z) < 700 && typeof newVeh === "function") {
@@ -698,6 +789,10 @@ function updateWarshipGuards(dt, p) {
    ===================================================================== */
 function wildOffers(offer, p) {
   try {
+    if (G.world === "real") {   // aéroport / île : accessible à pied ou en voiture
+      if (Math.hypot(p[0] - AIRPORT.x, p[2] - AIRPORT.z) < 8) offer("✈ Voyager vers l'Île Paradis — 5 000 $", () => { if (typeof buy === "function") buy(5000, () => { bigMsg("ÎLE PARADIS"); travelTo(ISLAND.x, ISLAND.z + 90, "EN VOL…"); }); }, 1.4);
+      if (Math.hypot(p[0] - ISLAND.x, p[2] - (ISLAND.z + 55)) < 11) offer("✈ Rentrer à Port-Corail", () => travelTo(AIRPORT.x, AIRPORT.z + 8, "RETOUR…"), 1.4);
+    }
     if (G.world !== "real" || PL.mode !== "foot") {
       // en bateau on peut quand même aborder par le flanc
       if (G.world === "real" && PL.mode === "car" && PL.veh && PL.veh.T && PL.veh.T.boat) {
@@ -713,6 +808,7 @@ function wildOffers(offer, p) {
       if (Math.hypot(p[0] - NAVY.x, p[2] - NAVY.bridgeZ) < 6) offer("📄 Voler les documents secrets (passerelle)", stealWarshipDocs, .8);
       // redescendre
       if (p[0] > NAVY.x + NAVY.hullW / 2 - 4) offer("Descendre du navire (à l'eau)", leaveWarship, 1.5);
+      if (Math.hypot(p[0] - NAVY.x, p[2] - (NAVY.z + 10)) < 5) { const wv = WORLD.venues && WORLD.venues.find(x => x.kind === "warship"); if (wv && typeof enterVenue === "function") offer("🚪 Entrer dans le navire (intérieur)", () => enterVenue(wv), .8); }
     }
     // porte-bombe nucléaire
     if (!onCarrier(p) && Math.hypot(p[0] - (CARR.x - CARR.hullW / 2 - 2), p[2] - CARR.z) < 9) offer("⚓ Monter sur le porte-bombe nucléaire", boardCarrier, 1.2);
@@ -775,6 +871,7 @@ function wildDraw(cam) {
     drawTurrets(p);
     drawWildExtras(p);
     aquaDraw(p);
+    drawLeaves(p);
     // matelots sur le pont du navire
     if (WILDSHIPUNITS.length && typeof drawHuman === "function") {
       for (const g of WILDSHIPUNITS) { const lk = { skin: [.8, .62, .5], shirt: [.9, .9, .92], pants: [.15, .2, .35], hair: [.1, .1, .1], shoes: [.1, .1, .1], hairStyle: "short", hat: [.9, .9, .92], top: "tee", h: 1, wide: 1 };
