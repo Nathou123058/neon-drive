@@ -40,6 +40,9 @@ if (typeof UNIT_STATS !== "undefined") {
   UNIT_STATS.drone = { hp: 70, rate: .5, hit: .28, dmg: 6, range: 60 };
 }
 const WILDGUN = { dogcop: "pistol", rocket: "rifle", minigun: "rifle", jetpack: "smg", drone: "rifle" };
+// Vague B — plongée sous-marine
+const DIVESHOP = { x: 360, z: 902 };
+let AQUA = [], POOLS = [], PDIVE = { d: 0, tip: false, buyTip: false };
 
 /* ---------- petits utilitaires ---------- */
 function wR(a, b) { return a + Math.random() * (b - a); }
@@ -86,6 +89,10 @@ function decorateWild(r) {
       if (r() < .6) beachUmbrella(bx, bz, r); else towel(bx, bz, r);
     }
     lifeguard(170, 912); lifeguard(430, 912);
+    // cabane de plongée + piscines des villas + récifs de corail
+    diveHut(DIVESHOP.x, DIVESHOP.z);
+    POOLS = []; if (WORLD && WORLD.villas) for (const v of WORLD.villas) if (v.pool) POOLS.push([v.pool[0], v.pool[1], 4.5]);
+    for (let k = 0; k < 70; k++) { const a = wR(0, 6.28), d = 915 + wR(0, 200), cx = Math.cos(a) * d, cz = Math.sin(a) * d; if (Math.max(Math.abs(cx), Math.abs(cz)) < 905) continue; coral(cx, -8.6, cz); }
     for (let k = 0; k < 20; k++) { const gx = 300 + wR(-260, 260), gz = 900 + wR(-4, 10); pBox(gx, .25, gz, wR(0, 6), wR(.3, .7), .25, wR(.3, .7), .92, .88, .72); } // galets/rochers
 
     // ---- NAVIRE DE GUERRE au large ----
@@ -403,6 +410,7 @@ function wildUpdate(dt) {
     subOverlay(inSub && !!PL.veh.submerged);
     wildTurrets(dt, p);
     wildReinforce(dt, p);
+    playerDive(dt, p);
   } catch (e) { }
 }
 // tourelles automatiques : visent le joueur et tirent quand il est recherché à proximité d'une base
@@ -455,12 +463,14 @@ function wildReinforce(dt, p) {
     WILDT2.spawn -= dt;
     if (mine.length < want && WILDT2.spawn <= 0) {
       WILDT2.spawn = 2.4 + Math.random() * 2.2;
-      const roll = [];
-      if (w >= 3) roll.push("dogcop");
-      if (w >= 4) roll.push("rocket", "drone");
-      if (w >= 5) roll.push("jetpack", "drone");
-      if (w >= 6 && !mine.some(u => u.kind === "minigun")) roll.push("minigun", "minigun");
-      if (roll.length) spawnWildCop(roll[(Math.random() * roll.length) | 0], p);
+      if (w >= 6 && !mine.some(u => u.kind === "minigun")) spawnWildCop("minigun", p);   // le boss blindé apparaît toujours à 6★
+      else {
+        const roll = [];
+        if (w >= 3) roll.push("dogcop");
+        if (w >= 4) roll.push("rocket", "drone");
+        if (w >= 5) roll.push("jetpack", "drone");
+        if (roll.length) spawnWildCop(roll[(Math.random() * roll.length) | 0], p);
+      }
     }
     for (const u of UNITS) {
       if (!u.wild || u.mode === "down") continue;
@@ -530,6 +540,84 @@ function drawJetpack(u) {
   const x = u.x, y = u.y || 7, z = u.z, fl = .45 + Math.random() * .35, c = Math.cos(u.yaw), s = Math.sin(u.yaw);
   pBox(x - s * .0, y + .95, z + c * .0, u.yaw, .32, .5, .2, .22, .22, .25);                      // réacteur dorsal
   for (const sd of [-1, 1]) { const bx = x + c * sd * .26, bz = z + s * sd * .26; pBox(bx, y + .9, bz, u.yaw, .11, .4, .14, .3, .3, .34); pSph(bx, y + .4, bz, 0, .12, fl, .12, [1, .55, .12], 2.4); pSph(bx, y + .2, bz, 0, .08, fl * .6, .08, [1, .85, .3], 2.6); }
+}
+// --- plongée du joueur (mer + piscines) ---
+function playerDive(dt, p) {
+  try {
+    const foot = PL.mode === "foot";
+    let inPool = false;
+    if (foot) for (const pl of POOLS) { if (Math.abs(PL.x - pl[0]) < pl[2] && Math.abs(PL.z - pl[1]) < pl[2]) { inPool = true; break; } }
+    const canDive = foot && ((PL.swim && GS.wetsuit) || inPool);
+    if (!canDive) {
+      if (PDIVE.d > 0) { PDIVE.d = Math.max(0, PDIVE.d - dt * 5); if (foot && PL.swim) PL.y = -.42 - PDIVE.d; }
+      if (PDIVE.d < .2) setDiveTint(false);
+      if (foot && PL.swim && !GS.wetsuit && !PDIVE.buyTip) { PDIVE.buyTip = 1; toast("Pour plonger sous l'eau, achète une combinaison à la cabane de plongée (plage, près de la jetée).", "#7fe"); }
+      return;
+    }
+    const abyss = !inPool && Math.max(Math.abs(PL.x), Math.abs(PL.z)) > 1250;
+    const maxD = inPool ? 2.4 : abyss ? 38 : 9;
+    const down = (typeof key === "function" && key("B")) ? 1 : -0.75;
+    PDIVE.d = clamp((PDIVE.d || 0) + down * dt * 3, 0, maxD);
+    PL.y = (PL.swim ? -.42 : 0) - PDIVE.d;
+    if (PDIVE.d > .05) { PL.onGround = false; PL.vy = 0; }
+    setDiveTint(PDIVE.d > .6, PDIVE.d > 12);
+    if (PDIVE.d > .6 && !PDIVE.tip) { PDIVE.tip = 1; toast(inPool ? "Tu plonges dans la piscine ! (ESPACE pour descendre)" : "Plongée ! ESPACE descendre, relâche pour remonter. Va plus profond pour les abysses…", "#7fe"); }
+    if (!inPool && PDIVE.d > 1) aquaUpdate(dt, p, PDIVE.d, abyss);
+  } catch (e) { }
+}
+function spawnAqua(k, x, z, y) {
+  const cols = { fish: [[1, .6, .1], [.2, .6, 1], [1, .85, .2], [.9, .3, .5], [.3, .9, .7]], shark: [[.42, .46, .5]], ray: [[.28, .28, .33]], jelly: [[1, .5, .85], [.6, .8, 1]], angler: [[.09, .11, .14]], squid: [[.6, .2, .5]] };
+  const c = cols[k] || [[.5, .5, .5]]; AQUA.push({ k, x, z, y: y || -3, ty: y || -3, yaw: Math.random() * 6.28, t: 0, phase: Math.random() * 6, tt: 1, biteT: 0, col: c[(Math.random() * c.length) | 0] });
+}
+function aquaUpdate(dt, p, depth, abyss) {
+  AQUA = AQUA.filter(a => Math.abs(a.x - p[0]) < 85 && Math.abs(a.z - p[2]) < 85);
+  const cnt = k => AQUA.reduce((n, a) => n + (a.k === k ? 1 : 0), 0);
+  const ring = (lo, hi) => { const an = Math.random() * 6.28, d = lo + Math.random() * (hi - lo); return [p[0] + Math.cos(an) * d, p[2] + Math.sin(an) * d]; };
+  if (abyss && depth > 12) {
+    if (cnt("angler") < 4) { const [x, z] = ring(12, 48); spawnAqua("angler", x, z, -(depth) + rnd(-6, 6)); }
+    if (cnt("jelly") < 6) { const [x, z] = ring(8, 48); spawnAqua("jelly", x, z, -(depth) + rnd(-10, 10)); }
+    if (cnt("squid") < 2) { const [x, z] = ring(18, 50); spawnAqua("squid", x, z, -(depth) + rnd(-4, 8)); }
+  } else {
+    if (cnt("fish") < 16) { const [x, z] = ring(6, 46); spawnAqua("fish", x, z, -rnd(1, Math.min(8, depth + 3))); }
+    if (cnt("shark") < 2) { const [x, z] = ring(25, 55); spawnAqua("shark", x, z, -rnd(2, 7)); }
+    if (cnt("ray") < 2) { const [x, z] = ring(14, 46); spawnAqua("ray", x, z, -rnd(6, 8.6)); }
+  }
+  for (const a of AQUA) {
+    a.t += dt; a.phase += dt * (a.k === "fish" ? 10 : a.k === "jelly" ? 2 : 5);
+    if (a.k === "jelly") { a.y += Math.sin(a.t * 1.5) * dt * .5; a.x += Math.cos(a.yaw) * dt * .4; a.z += Math.sin(a.yaw) * dt * .4; continue; }
+    const pred = a.k === "shark" || a.k === "angler";
+    if (pred && Math.random() < dt * .6) a.yaw = Math.atan2(p[0] - a.x, -(p[2] - a.z)) + rnd(-.5, .5);
+    else { a.tt = (a.tt || 1) - dt; if (a.tt <= 0) { a.tt = 1 + Math.random() * 2; a.yaw += rnd(-1, 1); } }
+    const sp = a.k === "shark" ? 6 : a.k === "angler" ? 3 : a.k === "ray" ? 2.5 : 4;
+    a.x += Math.sin(a.yaw) * sp * dt; a.z += -Math.cos(a.yaw) * sp * dt;
+    if (pred && Math.hypot(a.x - PL.x, a.z - PL.z) < 2 && (a.biteT = (a.biteT || 0) - dt) <= 0) { a.biteT = 1.6; try { sfx("angry"); } catch (e) { } if (typeof hurt === "function") hurt(a.k === "shark" ? 14 : 8, a.k === "shark" ? "morsure de requin" : "créature des abysses"); }
+  }
+}
+function aquaDraw(p) {
+  try {
+    const subDive = PL.mode === "car" && PL.veh && PL.veh.type === "sub" && PL.veh.submerged;
+    if (!(PDIVE.d > .6 || subDive)) return;
+    for (const a of AQUA) { if (Math.abs(a.x - p[0]) > 78 || Math.abs(a.z - p[2]) > 78) continue; drawAqua(a); }
+  } catch (e) { }
+}
+function drawAqua(a) {
+  const F = mkF(a.x, a.y, a.z, a.yaw, 0, 0), c = a.col, sw = Math.sin(a.phase);
+  if (a.k === "fish") { pL(F, 0, 0, 0, .12, .14, .3, c[0], c[1], c[2]); pL(F, 0, 0, -.33, .02, .13, .12 * (1 + sw * .4), c[0] * .8, c[1] * .8, c[2] * .8); }
+  else if (a.k === "shark") { pL(F, 0, 0, 0, .4, .5, 1.6, c[0], c[1], c[2], -6); pL(F, 0, .55, 0, .05, .5, .5, c[0], c[1], c[2]); pL(F, 0, 0, -1.7, .05, .4, .4 * (1 + sw * .3), c[0], c[1], c[2]); for (const s of [-1, 1]) pL(F, s * .45, -.1, .2, .5, .05, .3, c[0], c[1], c[2]); }
+  else if (a.k === "ray") { pL(F, 0, 0, 0, 1.4, .08, 1, c[0], c[1], c[2], -4); pL(F, 0, 0, -.95, .05, .05, .9, c[0], c[1], c[2]); }
+  else if (a.k === "jelly") { pSph(a.x, a.y, a.z, 0, .45, .5 + sw * .1, .45, c, .4); for (let k = 0; k < 6; k++) { const an = k / 6 * 6.28; pL(mkF(a.x, a.y, a.z, an, 0, 0), 0, -.6, 0, .03, .6, .03, c[0], c[1], c[2], .3); } }
+  else if (a.k === "angler") { pL(F, 0, 0, 0, .3, .34, .5, c[0], c[1], c[2]); pL(F, 0, .42, .3, .03, .42, .03, .1, .1, .12); const lp = fPt(F, 0, .68, .42); pSph(lp[0], lp[1], lp[2], 0, .1, .1, .1, [1, .9, .3], 2.8); for (let k = 0; k < 5; k++) pL(F, -.2 + k * .1, -.08, .28, .02, .1, .02, .9, .9, .9); }
+  else if (a.k === "squid") { pSph(a.x, a.y, a.z, a.yaw, .3, .3, .7, c); for (let k = 0; k < 8; k++) { const an = k / 8 * 6.28; pL(mkF(a.x, a.y, a.z, an, 0, 0), 0, 0, -.7, .04, .04, .6, c[0], c[1], c[2]); } }
+}
+function coral(x, y, z) {
+  const cols = [[1, .3, .4], [1, .6, .2], [.6, .3, .9], [.2, .8, .7], [1, .85, .3]];
+  for (let b = 0; b < 4; b++) { const c = cols[(Math.random() * cols.length) | 0], a = Math.random() * 6.28, r = .3 + Math.random() * .5; pCyl([x, y, z], [x + Math.cos(a) * r, y + 1 + Math.random(), z + Math.sin(a) * r], .14, c); pSph(x + Math.cos(a) * r, y + 1.2, z + Math.sin(a) * r, 0, .35, .35, .35, c, .3); }
+}
+function diveHut(x, z) {
+  pBox(x, 1.3, z, 0, 2.4, 1.3, 2.2, .35, .28, .2); pBox(x, 2.5, z, .2, 3, .25, 2.8, .7, .2, .2, .1);     // cabane + toit
+  pBox(x, 1.2, z + 1.1, 0, 1.4, 1, .1, .2, .6, .8, .3);                                                   // vitrine
+  pBox(x - 1.6, 1.4, z, 0, .1, 1.3, .1, .3, .25, .2); pBox(x - 1.6, 2.6, z, 0, .7, .45, .04, .1, .7, .9, .4); // panneau "PLONGÉE"
+  for (let k = 0; k < 2; k++) { pBox(x + 1.4, 1.1 + k * .9, z, 0, .35, .4, .12, .1, .1, .12); pSph(x + 1.4, 1.5 + k * .9, z, 0, .2, .25, .2, [.1, .5, .7], .2); } // combinaisons exposées
 }
 function navyDefense(dt, p, nz) {
   // sous-marins PILOTABLES amarrés près de la plateforme (spawn une seule fois quand on approche)
@@ -634,6 +722,11 @@ function wildOffers(offer, p) {
     }
     // base sous-marine
     if (Math.hypot(p[0] - SUBB.x, p[2] - SUBB.z) < 6) offer("🌊 Plonger dans la base sous-marine", enterSubBase, 1);
+    // cabane de plongée : acheter une combinaison
+    if (Math.hypot(p[0] - DIVESHOP.x, p[2] - DIVESHOP.z) < 4.5) {
+      if (!GS.wetsuit) offer("🤿 Acheter une combinaison de plongée — 1 500 $", () => { if (typeof buy === "function") buy(1500, () => { GS.wetsuit = true; bigMsg("COMBINAISON DE PLONGÉE"); toast("Nage dans la mer et appuie sur ESPACE pour plonger ! Attention aux requins et aux abysses.", "#7fe"); }); }, 1);
+      else offer("🤿 Tu as la combinaison (nage + ESPACE pour plonger)", () => toast("Va dans l'eau, puis maintiens ESPACE pour descendre."), 1);
+    }
     // adopter un chien errant
     if (!GS.pet) { let best = null, bd = 2.4; for (const a of ANIMALS) if (a.k === "dog") { const d = Math.hypot(a.x - p[0], a.z - p[2]); if (d < bd) { bd = d; best = a; } }
       if (best) offer("🐶 Caresser et adopter le chien", () => adoptDog(best), bd); }
@@ -681,6 +774,7 @@ function wildDraw(cam) {
     if (PET) drawDog(PET.x, PET.y, PET.z, PET.yaw, PET.col, PET.ph, PET.moving);
     drawTurrets(p);
     drawWildExtras(p);
+    aquaDraw(p);
     // matelots sur le pont du navire
     if (WILDSHIPUNITS.length && typeof drawHuman === "function") {
       for (const g of WILDSHIPUNITS) { const lk = { skin: [.8, .62, .5], shirt: [.9, .9, .92], pants: [.15, .2, .35], hair: [.1, .1, .1], shoes: [.1, .1, .1], hairStyle: "short", hat: [.9, .9, .92], top: "tee", h: 1, wide: 1 };
@@ -779,17 +873,19 @@ function subPhysics(v, inp, dt) {
   if (water && v.dive < .3 && Math.abs(vf) > 4 && Math.random() < dt * 22) { try { SMOKE.push({ x: v.x - nfx * v.T.len * .5 + rnd(-.6, .6), y: .06, z: v.z - nfz * v.T.len * .5 + rnd(-.6, .6), s: .22, life: 1.3, foam: true }); } catch (e) { } }
   else if (v.submerged && Math.random() < dt * 14) { try { SMOKE.push({ x: v.x + rnd(-.8, .8), y: v.y + 1 + rnd(0, .5), z: v.z + rnd(-.8, .8), s: .12, life: 1, foam: true }); } catch (e) { } } // bulles
 }
-// voile bleue quand on est en plongée
-function subOverlay(on) {
+// voile bleue sous l'eau (sous-marin ET plongée à pied) — plus sombre en profondeur / dans les abysses
+function setDiveTint(on, deep) {
   try {
     let el = document.getElementById("gDive");
     if (!on) { if (el) el.style.display = "none"; return; }
     if (!el) { el = document.createElement("div"); el.id = "gDive";
-      el.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:14;background:radial-gradient(ellipse at center, rgba(10,70,105,.22) 25%, rgba(3,26,52,.74) 100%)";
+      el.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:14";
       const h = document.getElementById("gHud"); if (h) h.insertBefore(el, h.firstChild); else return; }
+    el.style.background = deep ? "radial-gradient(ellipse at center, rgba(2,10,22,.5) 8%, rgba(0,2,8,.93) 78%)" : "radial-gradient(ellipse at center, rgba(10,70,105,.22) 25%, rgba(3,26,52,.74) 100%)";
     el.style.display = "block";
   } catch (e) { }
 }
+function subOverlay(on) { setDiveTint(on, false); }
 
 /* ---------- repères carte/radar : navire de guerre + base sous-marine ---------- */
 function wildBlips(out) {
@@ -798,6 +894,7 @@ function wildBlips(out) {
     out.push({ x: NAVY.x, z: NAVY.z, t: "🚢", col: [.62, .68, .74], name: "Navire de guerre", edge: true });
     out.push({ x: CARR.x, z: CARR.z, t: "☢", col: [1, .85, .2], name: "Porte-bombe nucléaire", edge: true });
     out.push({ x: SUBB.x, z: SUBB.z, dot: "#3fd0ff", edge: true, big: true });
+    out.push({ x: DIVESHOP.x, z: DIVESHOP.z, t: "🤿", col: [.1, .7, .9], name: "Cabane de plongée" });
   } catch (e) { }
 }
 function wildMap(c) {
