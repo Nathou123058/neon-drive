@@ -23,6 +23,23 @@ const TURRETS = [
   { x: SUBB.x, y: 11.6, z: SUBB.z - 4 },
   { x: -650, y: 5, z: -650, land: true }, { x: -540, y: 5, z: -770, land: true }, { x: -760, y: 5, z: -540, land: true }
 ];
+// Vague A — nouvelles unités de police, branchées sur le vrai système (chasse + on peut les combattre)
+let WILDDOGS = [], WILDROCK = [], WILDSPIKES = [], WILDT2 = { spawn: 2, spike: 4 };
+if (typeof UNIFORM !== "undefined") {
+  UNIFORM.dogcop = { shirt: [.1, .2, .5], pants: [.08, .08, .12], jacket: [.12, .22, .55], beanie: [.1, .1, .14], shoes: [.05, .05, .06], top: "jacket", gun: "pistol" };
+  UNIFORM.rocket = { shirt: [.3, .34, .22], pants: [.25, .28, .18], jacket: [.3, .34, .22], beanie: [.22, .25, .16], shoes: [.1, .1, .08], top: "jacket", gun: "rifle" };
+  UNIFORM.minigun = { shirt: [.09, .09, .11], pants: [.07, .07, .08], jacket: [.13, .13, .15], beanie: [.1, .1, .12], shoes: [.05, .05, .06], top: "jacket", gun: "rifle" };
+  UNIFORM.jetpack = { shirt: [.12, .22, .55], pants: [.1, .1, .14], jacket: [.14, .24, .6], beanie: [.92, .92, .96], shoes: [.05, .05, .06], top: "jacket", gun: "smg" };
+  UNIFORM.drone = { shirt: [.2, .2, .22], pants: [.2, .2, .22], jacket: [.2, .2, .22], beanie: [.2, .2, .22], shoes: [.2, .2, .22], top: "tee", gun: "rifle" };
+}
+if (typeof UNIT_STATS !== "undefined") {
+  UNIT_STATS.dogcop = { hp: 100, rate: 1.3, hit: .26, dmg: 8, range: 30 };
+  UNIT_STATS.rocket = { hp: 150, rate: 3.5, hit: .3, dmg: 6, range: 95 };
+  UNIT_STATS.minigun = { hp: 700, rate: .1, hit: .2, dmg: 5, range: 46 };
+  UNIT_STATS.jetpack = { hp: 120, rate: .7, hit: .3, dmg: 9, range: 55 };
+  UNIT_STATS.drone = { hp: 70, rate: .5, hit: .28, dmg: 6, range: 60 };
+}
+const WILDGUN = { dogcop: "pistol", rocket: "rifle", minigun: "rifle", jetpack: "smg", drone: "rifle" };
 
 /* ---------- petits utilitaires ---------- */
 function wR(a, b) { return a + Math.random() * (b - a); }
@@ -385,6 +402,7 @@ function wildUpdate(dt) {
     if (inSub && !G.subTip) { G.subTip = 1; toast("Sous-marin : ESPACE pour plonger sous l'eau, T pour remonter.", "#8fe"); }
     subOverlay(inSub && !!PL.veh.submerged);
     wildTurrets(dt, p);
+    wildReinforce(dt, p);
   } catch (e) { }
 }
 // tourelles automatiques : visent le joueur et tirent quand il est recherché à proximité d'une base
@@ -414,6 +432,104 @@ function drawTurrets(p) {
     if (hot) pSph(T.x + fx * 2.2, T.y + .25, T.z - fz * 2.2, 0, .3, .3, .3, [1, .8, .2], 2.5); // éclair de tir
     pSph(T.x, T.y + .55, T.z, 0, .12, .12, .12, hot ? [1, .3, .2] : [.9, .2, .15], hot ? 2 : .6); // voyant
   }
+}
+// --- renforts spéciaux selon le niveau de recherche ---
+function spawnWildCop(kind, p) {
+  try {
+    if (typeof newUnit !== "function") return;
+    const a = Math.random() * 6.28, d = 48 + Math.random() * 42, x = p[0] + Math.cos(a) * d, z = p[2] + Math.sin(a) * d;
+    const u = newUnit(kind, x, z, "chase"); u.wild = true; u.gun = WILDGUN[kind]; u.yaw = Math.atan2(p[0] - x, -(p[2] - z));
+    if (kind === "jetpack" || kind === "drone") u.y = 7;
+    if (kind === "dogcop") WILDDOGS.push({ x: x + 2, z: z + 1, y: 0, yaw: 0, ph: 0, biteT: 0, owner: u, col: [.2, .2, .22] });
+    if (kind === "minigun") { if (typeof bigMsg === "function") bigMsg("FLIC BLINDÉ · MINIGUN"); toast("Un flic blindé au minigun débarque — gros dégâts !", "#ff5a6a"); }
+    if (kind === "rocket") toast("Un soldat lance-roquettes vise ta position !", "#ff8a4a");
+  } catch (e) { }
+}
+function wildReinforce(dt, p) {
+  try {
+    if (G.world !== "real") return;
+    const w = GS.wanted || 0;
+    if (w === 0) { WILDDOGS.length = 0; WILDROCK.length = 0; WILDSPIKES.length = 0; }
+    const mine = UNITS.filter(u => u.wild && u.mode !== "down");
+    const want = w >= 6 ? 6 : w >= 5 ? 4 : w >= 4 ? 3 : w >= 3 ? 2 : 0;
+    WILDT2.spawn -= dt;
+    if (mine.length < want && WILDT2.spawn <= 0) {
+      WILDT2.spawn = 2.4 + Math.random() * 2.2;
+      const roll = [];
+      if (w >= 3) roll.push("dogcop");
+      if (w >= 4) roll.push("rocket", "drone");
+      if (w >= 5) roll.push("jetpack", "drone");
+      if (w >= 6 && !mine.some(u => u.kind === "minigun")) roll.push("minigun", "minigun");
+      if (roll.length) spawnWildCop(roll[(Math.random() * roll.length) | 0], p);
+    }
+    for (const u of UNITS) {
+      if (!u.wild || u.mode === "down") continue;
+      if (u.kind === "jetpack" || u.kind === "drone") u.y = (u.kind === "drone" ? 8.5 : 6.5) + Math.sin(G.t * 2 + (u.id || 0)) * .5;   // vol stationnaire
+      if (u.kind === "rocket" && u.mode === "chase") { u.rockT = (u.rockT == null ? 2.5 : u.rockT) - dt; if (u.rockT <= 0 && Math.hypot(u.x - p[0], u.z - p[2]) < 95) { u.rockT = 3.4 + Math.random() * 2; fireRocket(u, p); } }
+    }
+    updateWildDogs(dt, p); updateWildRockets(dt); updateSpikes(dt, p);
+    if (PL.mode === "car" && PL.veh && (PL.veh.flat || 0) > 0) { PL.veh.flat -= dt; PL.veh.vx *= (1 - Math.min(.9, dt * 0.9)); PL.veh.vz *= (1 - Math.min(.9, dt * 0.9)); }
+  } catch (e) { }
+}
+function fireRocket(u, p) {
+  const dx = p[0] - u.x, dz = p[2] - u.z, d = Math.hypot(dx, dz) || 1, sp = 34;
+  WILDROCK.push({ x: u.x, y: 1.5, z: u.z, vx: dx / d * sp, vy: 5 + d * .02, vz: dz / d * sp, life: 4 });
+  try { sfx("whoosh"); } catch (e) { }
+}
+function updateWildRockets(dt) {
+  for (let i = WILDROCK.length - 1; i >= 0; i--) { const r = WILDROCK[i]; r.life -= dt;
+    r.x += r.vx * dt; r.y += r.vy * dt; r.z += r.vz * dt; r.vy -= 4 * dt;
+    if (typeof SMOKE !== "undefined" && Math.random() < .6) { try { SMOKE.push({ x: r.x, y: Math.max(.3, r.y), z: r.z, s: .3, life: .6, dark: true }); } catch (e) { } }
+    const near = Math.hypot(r.x - PL.x, r.z - PL.z, (r.y - (PL.y || 0))) < 3;
+    if (r.life <= 0 || r.y <= .3 || near) { try { if (typeof explode === "function") explode([r.x, Math.max(.5, r.y), r.z], 7, false); } catch (e) { } WILDROCK.splice(i, 1); }
+  }
+}
+function updateWildDogs(dt, p) {
+  for (let i = WILDDOGS.length - 1; i >= 0; i--) { const dg = WILDDOGS[i];
+    if (!dg.owner || UNITS.indexOf(dg.owner) < 0 || dg.owner.mode === "down" || (GS.wanted || 0) === 0) { WILDDOGS.splice(i, 1); continue; }
+    const dx = p[0] - dg.x, dz = p[2] - dg.z, d = Math.hypot(dx, dz) || 1, sp = d > 1.6 ? 6.5 : 0;
+    dg.yaw = Math.atan2(dx, -dz); dg.x += dx / d * sp * dt; dg.z += dz / d * sp * dt; dg.ph += dt * (3 + sp); dg.moving = sp > .1;
+    dg.biteT -= dt;
+    if (d < 1.8 && dg.biteT <= 0 && PL.mode === "foot") { dg.biteT = 1.2; try { sfx("angry"); } catch (e) { } if (typeof hurt === "function") hurt(6, "morsure du chien policier"); }
+  }
+}
+function updateSpikes(dt, p) {
+  WILDT2.spike -= dt;
+  if (PL.mode === "car" && (GS.wanted || 0) >= 3 && WILDSPIKES.length < 2 && WILDT2.spike <= 0 && typeof playerSpeed === "function" && playerSpeed() > 8) {
+    WILDT2.spike = 7 + Math.random() * 4; const v = PL.veh, hx = v.x + Math.sin(v.yaw) * 46, hz = v.z - Math.cos(v.yaw) * 46;
+    if (typeof groundInfo !== "function" || !groundInfo(hx, hz, 0).water) { WILDSPIKES.push({ x: hx, z: hz, yaw: v.yaw + Math.PI / 2, life: 14, hit: false }); toast("Herse déployée devant toi — évite-la !", "#ffd84a"); }
+  }
+  for (let i = WILDSPIKES.length - 1; i >= 0; i--) { const s = WILDSPIKES[i]; s.life -= dt;
+    if (s.life <= 0) { WILDSPIKES.splice(i, 1); continue; }
+    if (!s.hit && PL.mode === "car" && Math.hypot(PL.veh.x - s.x, PL.veh.z - s.z) < 5) { s.hit = true; const v = PL.veh; v.dmg = Math.min(1, v.dmg + .25); v.vx *= .35; v.vz *= .35; v.speed *= .35; v.flat = (v.flat || 0) + 6; try { sfx("zap"); } catch (e) { } toast("Pneus crevés ! Tu ralentis fortement.", "#ff5a6a"); }
+  }
+}
+// dessins (drones, jetpacks, chiens, roquettes, herses)
+function drawWildExtras(p) {
+  try {
+    for (const u of UNITS) { if ((u.world || "real") !== "real" || u.mode === "down") continue;
+      if (u.kind === "drone") drawDrone3D(u); else if (u.kind === "jetpack") drawJetpack(u); }
+    for (const dg of WILDDOGS) if (Math.abs(dg.x - p[0]) < 140 && Math.abs(dg.z - p[2]) < 140) drawDog(dg.x, dg.y, dg.z, dg.yaw, dg.col, dg.ph, dg.moving);
+    for (const r of WILDROCK) { pSph(r.x, Math.max(.3, r.y), r.z, 0, .18, .18, .4, [.3, .3, .32]); pSph(r.x, Math.max(.3, r.y), r.z, 0, .2, .2, .2, [1, .6, .1], 2.2); }
+    for (const s of WILDSPIKES) { const F = mkF(s.x, 0, s.z, s.yaw, 0, 0); pL(F, 0, .08, 0, 4, .12, .5, .15, .14, .13); for (let k = -7; k <= 7; k++) pL(F, k * .5, .3, 0, .05, .34, .05, .82, .82, .86); pL(F, 0, .34, .34, 4, .05, .05, 1, .85, .1, .5); }
+  } catch (e) { }
+}
+function drawDrone3D(u) {
+  const x = u.x, y = u.y || 8, z = u.z, yaw = u.yaw || 0, body = [.17, .18, .21], arm = [.1, .1, .12], fx = Math.sin(yaw), fz = -Math.cos(yaw), spin = (G.t * 40) % 6.2832;
+  pBox(x, y, z, yaw, .36, .17, .36, body[0], body[1], body[2]);
+  pBox(x, y - .08, z, yaw, .55, .05, .11, arm[0], arm[1], arm[2]); pBox(x, y - .08, z, yaw, .11, .05, .55, arm[0], arm[1], arm[2]);
+  for (const [ox, oz] of [[.52, .52], [-.52, .52], [.52, -.52], [-.52, -.52]]) {
+    const rx = x + (Math.cos(yaw) * ox - Math.sin(yaw) * oz), rz = z + (Math.sin(yaw) * ox + Math.cos(yaw) * oz);
+    pBox(rx, y - .02, rz, 0, .07, .11, .07, arm[0], arm[1], arm[2]);
+    pBox(rx, y + .06, rz, spin, .44, .02, .05, .55, .55, .6, -1); pBox(rx, y + .06, rz, spin + 1.57, .44, .02, .05, .55, .55, .6, -1);
+  }
+  pBox(x + fx * .32, y - .14, z - fz * .32, yaw, .09, .09, .32, .06, .06, .07);                 // mitrailleuse
+  pSph(x, y - .17, z, 0, .11, .11, .11, [1, .25, .2], u.aimT > 0 ? 2.4 : .8);                   // objectif/voyant
+}
+function drawJetpack(u) {
+  const x = u.x, y = u.y || 7, z = u.z, fl = .45 + Math.random() * .35, c = Math.cos(u.yaw), s = Math.sin(u.yaw);
+  pBox(x - s * .0, y + .95, z + c * .0, u.yaw, .32, .5, .2, .22, .22, .25);                      // réacteur dorsal
+  for (const sd of [-1, 1]) { const bx = x + c * sd * .26, bz = z + s * sd * .26; pBox(bx, y + .9, bz, u.yaw, .11, .4, .14, .3, .3, .34); pSph(bx, y + .4, bz, 0, .12, fl, .12, [1, .55, .12], 2.4); pSph(bx, y + .2, bz, 0, .08, fl * .6, .08, [1, .85, .3], 2.6); }
 }
 function navyDefense(dt, p, nz) {
   // sous-marins PILOTABLES amarrés près de la plateforme (spawn une seule fois quand on approche)
@@ -564,6 +680,7 @@ function wildDraw(cam) {
     for (const a of ANIMALS) { if (a.state === "gone") continue; if (Math.hypot(a.x - p[0], a.z - p[2]) > 150) continue; drawAnimal(a); }
     if (PET) drawDog(PET.x, PET.y, PET.z, PET.yaw, PET.col, PET.ph, PET.moving);
     drawTurrets(p);
+    drawWildExtras(p);
     // matelots sur le pont du navire
     if (WILDSHIPUNITS.length && typeof drawHuman === "function") {
       for (const g of WILDSHIPUNITS) { const lk = { skin: [.8, .62, .5], shirt: [.9, .9, .92], pants: [.15, .2, .35], hair: [.1, .1, .1], shoes: [.1, .1, .1], hairStyle: "short", hat: [.9, .9, .92], top: "tee", h: 1, wide: 1 };

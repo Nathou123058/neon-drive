@@ -175,6 +175,7 @@ function drawUnits(cam) {
   const e = cam.eye;
   for (const u of UNITS) {
     if ((u.world || "real") !== G.world) continue;
+    if (u.kind === "drone") continue;                      // dessiné en 3D par game-wild.js (drawWildExtras)
     if (u.para || u.rope) { drawHuman(u.x, u.y, u.z, u.yaw, u.look, 0, 0, u.para ? "para" : "hands", 0, 0, 0); if (u.para && u.paraOpen) pSph(u.x, u.y + 4.2, u.z, 0, 3.4, 1.1, 3.4, [.15, .2, .45]); if (u.rope) pSeg([u.x, u.y + 1.8, u.z], [u.x, u.y + 14, u.z], .03, .2, .2, .2); continue; }
     if (u.kind === "diver" && u.mode !== "down") { drawHuman(u.x, -.42, u.z, u.yaw, u.look, G.t * 4, 1, "swim", -1.25, 0, 0); continue; }
     const dx = u.x - e[0], dz = u.z - e[2], d2 = dx * dx + dz * dz; if (d2 > (u.kind === "sniper" ? 260 : 160) ** 2) continue;
