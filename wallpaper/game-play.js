@@ -12,15 +12,16 @@ const GS = {
   energy: 0, wanted: 0, heat: 0, evade: 0, bustT: 0, robbed: {}, swimTip: 0, homes: {}, burgled: {}, pills: {}, mods: {}, story: 0, medkit: 0, jail: null, simCores: 0, pet: null, navy: {}
 };
 const SAVE_KEY = "neondrive.game.v1";
-window.__saveReady = false; window.__cloudSave = null;
-(function fetchCloudSave(tries) {                                  // la caisse garde la sauvegarde dans un vrai fichier
+window.__saveReady = false; window.__cloudSave = null; window.__saveConfirmed = false;
+setTimeout(function () { window.__saveReady = true; }, 12000);     // au pire on démarre après 12 s (sans sauvegarde durable, mais jamais d'écrasement)
+(function fetchCloudSave(tries) {                                  // la caisse garde la sauvegarde dans un vrai fichier ; on insiste jusqu'à ce qu'elle réponde
   try {
     fetch("http://127.0.0.1:47321/save", { cache: "no-store" })
       .then(function (r) { if (!r.ok) throw 0; return r.text(); })
-      .then(function (t) { window.__cloudSave = (t && t.length > 2 && t.charAt(0) === "{") ? t : null; window.__saveReady = true; })
-      .catch(function () { if (tries > 0) setTimeout(function () { fetchCloudSave(tries - 1); }, 700); else window.__saveReady = true; });
-  } catch (e) { if (tries > 0) setTimeout(function () { fetchCloudSave(tries - 1); }, 700); else window.__saveReady = true; }
-})(14);
+      .then(function (t) { window.__cloudSave = (t && t.length > 2 && t.charAt(0) === "{") ? t : null; window.__saveConfirmed = true; window.__saveReady = true; })
+      .catch(function () { if (tries > 0) setTimeout(function () { fetchCloudSave(tries - 1); }, 600); });
+  } catch (e) { if (tries > 0) setTimeout(function () { fetchCloudSave(tries - 1); }, 600); }
+})(30);
 function saveToCrate(json) { try { fetch("http://127.0.0.1:47321/save", { method: "POST", body: json, headers: { "Content-Type": "text/plain" }, cache: "no-store" }).catch(() => { }); } catch (e) { } }
 function saveGame() {
   if (G.noSave || !G.saveOK) return;
@@ -29,9 +30,10 @@ function saveGame() {
 function loadGame() {
   let s = null;
   try { if (window.__cloudSave) s = JSON.parse(window.__cloudSave); } catch (e) { }                        // fichier durable (survit aux redémarrages / mises à jour)
-  if (!s) { try { s = JSON.parse(localStorage.getItem(SAVE_KEY) || "null"); } catch (e) { } }              // secours : localStorage de la session
+  if (!s && !window.__saveConfirmed) { try { s = JSON.parse(localStorage.getItem(SAVE_KEY) || "null"); } catch (e) { } }   // secours local UNIQUEMENT si la caisse n'a pas répondu
   if (s) for (const k in s) if (k in GS) GS[k] = s[k];
-  G.cloudChecked = !!window.__saveReady;   // la caisse a répondu : on peut écrire sans risque d'écraser une vraie sauvegarde
+  // on n'écrit dans la caisse QUE si elle a vraiment répondu : sinon on pourrait écraser une vraie sauvegarde qu'on n'a pas pu lire (cause des pertes au redémarrage)
+  G.cloudChecked = !!window.__saveConfirmed;
   G.saveOK = true;
 }
 function money(n) { GS.money = Math.max(0, Math.round(GS.money + n)); }

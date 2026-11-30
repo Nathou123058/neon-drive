@@ -572,7 +572,7 @@ function worldInit() {
 function enterCockpit(k) {
   if (!window.__saveReady) {                                // on attend la sauvegarde durable avant de lancer
     if (!G.waitSave0) G.waitSave0 = performance.now();
-    if (performance.now() - G.waitSave0 < 6000) { setTimeout(function () { try { if (!window.cockpitOn) enterCockpit(k); } catch (e) { } }, 150); return true; }
+    if (performance.now() - G.waitSave0 < 13000) { setTimeout(function () { try { if (!window.cockpitOn) enterCockpit(k); } catch (e) { } }, 150); return true; }
   }
   try { if (!GPU) { GPU = gInit(); if (GPU && !worldReady) worldInit(); } } catch (e) { const el = $("err"); if (el) el.textContent += "3D: " + e.message + "\n"; GPU = null; }
   if (!GPU) return false;

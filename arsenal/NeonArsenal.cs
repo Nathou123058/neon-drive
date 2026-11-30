@@ -1201,7 +1201,7 @@ namespace NeonArsenal
         static readonly string File_ = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NeonArsenal", "sauvegarde-jeu.json");
         static readonly object Lock = new object();
         public static string Read() { try { lock (Lock) return File.Exists(File_) ? File.ReadAllText(File_, System.Text.Encoding.UTF8) : "{}"; } catch { return "{}"; } }
-        public static void Write(string json) { try { if (string.IsNullOrEmpty(json) || json.Length < 2 || json[0] != '{') return; lock (Lock) { Directory.CreateDirectory(System.IO.Path.GetDirectoryName(File_)); File.WriteAllText(File_, json, new System.Text.UTF8Encoding(false)); } } catch { } }
+        public static void Write(string json) { try { if (string.IsNullOrEmpty(json) || json.Length < 2 || json[0] != '{') return; lock (Lock) { Directory.CreateDirectory(System.IO.Path.GetDirectoryName(File_)); try { if (File.Exists(File_)) File.Copy(File_, File_ + ".bak", true); } catch { } File.WriteAllText(File_, json, new System.Text.UTF8Encoding(false)); } } catch { } }
     }
 
     // ------------------------------------------------------------------ Mises Ã  jour
@@ -1210,7 +1210,7 @@ namespace NeonArsenal
     // mise Ã  jour (il ferme et efface l'ancienne version, puis met la nouvelle).
     public static class Updater
     {
-        public const string Version = "2.9.0";
+        public const string Version = "2.9.1";
         const string Repo = "Nathou123058/neon-drive";
         static volatile string latest, notes = "", state = "";
         static string dismissed;
@@ -1357,6 +1357,7 @@ namespace NeonArsenal
         }
     }
 }
+
 
 
 
