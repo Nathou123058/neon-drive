@@ -12,6 +12,7 @@ const GS = {
   energy: 0, wanted: 0, heat: 0, evade: 0, bustT: 0, robbed: {}, swimTip: 0, homes: {}, burgled: {}, pills: {}, mods: {}, story: 0, medkit: 0, jail: null, simCores: 0, pet: null, navy: {}, wetsuit: false
 };
 const SAVE_KEY = "neondrive.game.v1";
+let SLOTS = null;   // plusieurs sauvegardes : { v:2, slots:[{name,data,stamp}], active:0 }
 window.__saveReady = false; window.__cloudSave = null; window.__saveConfirmed = false;
 setTimeout(function () { window.__saveReady = true; }, 12000);     // au pire on démarre après 12 s (sans sauvegarde durable, mais jamais d'écrasement)
 (function fetchCloudSave(tries) {                                  // la caisse garde la sauvegarde dans un vrai fichier ; on insiste jusqu'à ce qu'elle réponde
@@ -25,13 +26,29 @@ setTimeout(function () { window.__saveReady = true; }, 12000);     // au pire on
 function saveToCrate(json) { try { fetch("http://127.0.0.1:47321/save", { method: "POST", body: json, headers: { "Content-Type": "text/plain" }, cache: "no-store" }).catch(() => { }); } catch (e) { } }
 function saveGame() {
   if (G.noSave || !G.saveOK) return;
-  try { if (typeof resumeSnapshot === "function") resumeSnapshot(); const o = {}; for (const k of ["money", "tod", "look", "items", "owned", "xp", "day", "hp", "wp", "prices", "hist", "port", "arms", "cur", "armor", "resume", "myCar", "chips", "stunts", "radarBest", "raceBest", "rewards", "mapBought", "tips", "stats", "robbed", "swimTip", "homes", "burgled", "pills", "mods", "story", "medkit", "jail", "simCores", "pet", "navy", "wetsuit"]) o[k] = GS[k]; const j = JSON.stringify(o); try { localStorage.setItem(SAVE_KEY, j); } catch (e) { } if (G.cloudChecked) saveToCrate(j); } catch (e) { }
+  try { if (typeof resumeSnapshot === "function") resumeSnapshot(); const o = {}; for (const k of ["money", "tod", "look", "items", "owned", "xp", "day", "hp", "wp", "prices", "hist", "port", "arms", "cur", "armor", "resume", "myCar", "chips", "stunts", "radarBest", "raceBest", "rewards", "mapBought", "tips", "stats", "robbed", "swimTip", "homes", "burgled", "pills", "mods", "story", "medkit", "jail", "simCores", "pet", "navy", "wetsuit"]) o[k] = GS[k];
+    if (!SLOTS) SLOTS = defaultSlots(); const sl = SLOTS.slots[SLOTS.active] || SLOTS.slots[0]; if (sl) { sl.data = o; sl.stamp = Date.now(); } serializeSlots(); } catch (e) { }
 }
+/* ---------- plusieurs sauvegardes (slots) ---------- */
+function defaultSlots() { return { v: 2, slots: [{ name: "Partie 1", data: {}, stamp: Date.now() }], active: 0 }; }
+function slotsFromBlob(txt) {
+  let b = null; try { b = JSON.parse(txt); } catch (e) { }
+  if (b && Array.isArray(b.slots) && b.slots.length) return b;                                            // déjà au format slots
+  if (b && typeof b === "object" && "money" in b) return { v: 2, slots: [{ name: "Partie 1", data: b, stamp: Date.now() }], active: 0 };   // ancienne sauvegarde plate -> slot 0
+  return null;
+}
+function activeData() { if (!SLOTS) return null; const s = SLOTS.slots[SLOTS.active] || SLOTS.slots[0]; return s ? s.data : null; }
+function slotScore(d) { if (!d) return 0; const own = d.owned ? Object.keys(d.owned).length : 0, homes = d.homes ? Object.keys(d.homes).length : 0; return (d.money || 0) + own * 25000 + homes * 40000 + (d.xp || 0) * 10; }
+function slotsSorted() { return SLOTS.slots.map((s, i) => ({ s, i })).sort((a, b) => slotScore(b.s.data) - slotScore(a.s.data)); }
+function serializeSlots() { if (!SLOTS) return; const j = JSON.stringify(SLOTS); try { localStorage.setItem(SAVE_KEY, j); } catch (e) { } if (G.cloudChecked) saveToCrate(j); }
 function loadGame() {
-  let s = null;
-  try { if (window.__cloudSave) s = JSON.parse(window.__cloudSave); } catch (e) { }                        // fichier durable (survit aux redémarrages / mises à jour)
-  if (!s && !window.__saveConfirmed) { try { s = JSON.parse(localStorage.getItem(SAVE_KEY) || "null"); } catch (e) { } }   // secours local UNIQUEMENT si la caisse n'a pas répondu
-  if (s) for (const k in s) if (k in GS) GS[k] = s[k];
+  SLOTS = null;
+  try { if (window.__cloudSave) SLOTS = slotsFromBlob(window.__cloudSave); } catch (e) { }                  // fichier durable (survit aux redémarrages / mises à jour)
+  if (!SLOTS && !window.__saveConfirmed) { try { SLOTS = slotsFromBlob(localStorage.getItem(SAVE_KEY) || ""); } catch (e) { } }   // secours local UNIQUEMENT si la caisse n'a pas répondu
+  if (!SLOTS) SLOTS = defaultSlots();
+  if (!(SLOTS.active >= 0 && SLOTS.active < SLOTS.slots.length)) SLOTS.active = 0;
+  const s = activeData();
+  if (s) for (const k in s) if (k in GS) GS[k] = s[k];                                                       // charge la sauvegarde active
   // on n'écrit dans la caisse QUE si elle a vraiment répondu : sinon on pourrait écraser une vraie sauvegarde qu'on n'a pas pu lire (cause des pertes au redémarrage)
   G.cloudChecked = !!window.__saveConfirmed;
   G.saveOK = true;

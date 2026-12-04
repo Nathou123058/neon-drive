@@ -105,6 +105,7 @@ function pauseMenu(sel) {
     { label: "Commandes du clavier", act: () => keysMenu(), keep: true },
     { label: "L'histoire : " + storyTitle(), act: () => storyRecap(), keep: true },
     { label: "Sauvegarder maintenant", act: () => { saveGame(); toast("Partie sauvegardée"); sfx("chime"); }, keep: true },
+    { label: "Sauvegardes : changer / nouvelle partie", act: () => savesMenu(), keep: true },
     { label: "Réinitialiser la partie…", act: () => resetConfirm(), keep: true },
     { label: "Quitter le jeu (retour au bureau)", act: () => { closeMenu(); exitCockpit(); } }
   ];
@@ -117,8 +118,47 @@ function keysMenu() {
   openMenu("COMMANDES", it); MENU.pause = true;
 }
 function resetConfirm() {
-  openMenu("TOUT RECOMMENCER ?", [{ label: "Argent, maisons, voitures, armes et histoire seront effacés." }, { label: "✔ Confirmer : effacer ma partie", act: () => resetGame() }, { label: "✖ Annuler", act: () => pauseMenu(8), keep: true }]);
+  openMenu("TOUT RECOMMENCER ?", [{ label: "Argent, maisons, voitures, armes et histoire seront effacés." }, { label: "✔ Confirmer : effacer ma partie", act: () => resetGame() }, { label: "✖ Annuler", act: () => pauseMenu(9), keep: true }]);
   MENU.pause = true; MENU.sel = 2;
+}
+/* ---------- plusieurs sauvegardes ---------- */
+function savesMenu() {
+  if (typeof SLOTS === "undefined" || !SLOTS) { toast("Sauvegardes indisponibles"); return; }
+  const it = [{ label: "Choisis ta partie (triées : la plus avancée en haut) :" }];
+  for (const { s, i } of slotsSorted()) {
+    const d = s.data || {}, own = d.owned ? Object.keys(d.owned).length : 0, homes = d.homes ? Object.keys(d.homes).length : 0, money = Math.round(d.money == null ? 500 : d.money), cur = i === SLOTS.active;
+    it.push({ label: (cur ? "▶ " : "") + (s.name || ("Partie " + (i + 1))) + " — " + money.toLocaleString("fr-FR") + " $ · " + own + " commerces · " + homes + " maisons" + (cur ? "  (en cours)" : ""), act: () => cur ? closeMenu() : slotLoad(i), keep: !cur });
+  }
+  it.push({ label: "➕ Nouvelle partie", act: () => slotNew(), keep: true });
+  if (SLOTS.slots.length > 1) it.push({ label: "🗑 Supprimer la partie en cours", act: () => savesDeleteConfirm(), keep: true });
+  it.push({ label: "‹ Retour", act: () => pauseMenu(8), keep: true });
+  openMenu("SAUVEGARDES", it); MENU.pause = true; MENU.sel = 1;
+}
+function savesDeleteConfirm() {
+  openMenu("SUPPRIMER CETTE PARTIE ?", [{ label: "Cette sauvegarde sera définitivement effacée." }, { label: "✔ Confirmer", act: () => slotDelete(SLOTS.active) }, { label: "✖ Annuler", act: () => savesMenu(), keep: true }]);
+  MENU.pause = true; MENU.sel = 2;
+}
+function slotLoad(i) {
+  if (!SLOTS || i === SLOTS.active) { closeMenu(); return; }
+  saveGame();                               // garde la partie en cours
+  SLOTS.active = i; serializeSlots();
+  G.noSave = true; toast("Chargement de la partie…"); closeMenu();
+  setTimeout(() => location.reload(), 800);
+}
+function slotNew() {
+  if (!SLOTS) return;
+  saveGame();
+  SLOTS.slots.push({ name: "Partie " + (SLOTS.slots.length + 1), data: {}, stamp: Date.now() }); SLOTS.active = SLOTS.slots.length - 1; serializeSlots();
+  G.noSave = true; toast("Nouvelle partie…"); closeMenu();
+  setTimeout(() => location.reload(), 800);
+}
+function slotDelete(i) {
+  if (!SLOTS || SLOTS.slots.length <= 1) { toast("Il faut au moins une partie."); return; }
+  const wasActive = i === SLOTS.active;
+  SLOTS.slots.splice(i, 1);
+  if (SLOTS.active >= SLOTS.slots.length) SLOTS.active = SLOTS.slots.length - 1; else if (i < SLOTS.active) SLOTS.active--;
+  serializeSlots();
+  if (wasActive) { G.noSave = true; toast("Partie supprimée…"); closeMenu(); setTimeout(() => location.reload(), 800); } else savesMenu();
 }
 function resetGame() {
   try { localStorage.removeItem(SAVE_KEY); } catch (e) { }
