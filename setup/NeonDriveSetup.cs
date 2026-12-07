@@ -32,7 +32,7 @@ namespace NeonDriveSetup
     class SetupWindow : Window
     {
         static readonly Color Cyan = Color.FromRgb(0, 229, 255), Violet = Color.FromRgb(176, 38, 255), Pink = Color.FromRgb(255, 43, 214);
-        readonly CheckBox cbWall, cbBox, cbStart;
+        readonly CheckBox cbWall, cbBox, cbStart, cbScreens;
         readonly RadioButton rbNeon, rbSeasons;
         readonly TextBlock status;
         readonly Button install, uninstall;
@@ -42,14 +42,14 @@ namespace NeonDriveSetup
         static string WallDir { get { return Path.Combine(LivelyData, "Library", "wallpapers", "NeonDrive"); } }
         static string SeasonsDir { get { return Path.Combine(LivelyData, "Library", "wallpapers", "QuatreSaisons"); } }
         static string FixeDir { get { return Path.Combine(LivelyData, "Library", "wallpapers", "FondFixe"); } }
-        static string ScreenCfg { get { return Path.Combine(AppDir, "ecrans.json"); } }
-        bool useSeasons; bool updating;
+        static string ScreenCfgFile { get { return Path.Combine(AppDir, "ecrans.json"); } }
+        bool useSeasons; bool updating; bool chooseScreens;
         static string StartupLnk { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "Neon Arsenal.lnk"); } }
 
         public SetupWindow()
         {
             Title = "Neon Drive — Installation";
-            Width = 560; Height = 640; ResizeMode = ResizeMode.NoResize; WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            Width = 560; Height = 730; ResizeMode = ResizeMode.NoResize; WindowStartupLocation = WindowStartupLocation.CenterScreen;
             var bg = new LinearGradientBrush(Color.FromRgb(0x0b, 0x02, 0x20), Color.FromRgb(0x1d, 0x06, 0x3d), 90);
             Background = bg;
             FontFamily = new FontFamily("Bahnschrift, Segoe UI");
@@ -70,13 +70,18 @@ namespace NeonDriveSetup
             rbSeasons.IsChecked = true;
             var radios = new StackPanel { Margin = new Thickness(26, 0, 0, 10) };
             radios.Children.Add(rbSeasons); radios.Children.Add(rbNeon);
+            cbScreens = Check("Mode « écrans choisis »",
+                "Fond animé seulement sur les écrans que tu choisis. Les autres (tablette, écran virtuel, vidéoprojecteur…) ont un fond FIXE avec l'horloge. Choix gardé pour les mises à jour.");
+            cbScreens.IsChecked = SavedMode() == "choix";
+            ((TextBlock)((StackPanel)cbScreens.Content).Children[1]).Width = 410;
+            radios.Children.Add(cbScreens);
             cbWall.Checked += (s, e) => radios.IsEnabled = true; cbWall.Unchecked += (s, e) => radios.IsEnabled = false;
             cbBox = Check("Caisse Arsenal",
                 "Range les icônes du bureau. Double-clic sur la caisse : elles en sortent. Elles se rangent toutes seules après 5 min.");
             cbStart = Check("Lancer la caisse au démarrage de Windows", "Sinon elle ne revient pas après un redémarrage.");
             root.Children.Add(cbWall); root.Children.Add(radios); root.Children.Add(cbBox); root.Children.Add(cbStart);
-            cbBox.Checked += (s, e) => cbStart.IsEnabled = true;
-            cbBox.Unchecked += (s, e) => { cbStart.IsEnabled = false; cbStart.IsChecked = false; };
+            cbBox.Checked += (s, e) => { cbStart.IsEnabled = true; cbScreens.IsEnabled = true; };
+            cbBox.Unchecked += (s, e) => { cbStart.IsEnabled = false; cbStart.IsChecked = false; cbScreens.IsEnabled = false; cbScreens.IsChecked = false; };   // le mode écrans passe par la caisse
 
             install = new Button { Content = "INSTALLER", Height = 48, FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 10),
                 Foreground = Brushes.White, Background = new LinearGradientBrush(Violet, Color.FromRgb(0x5a, 0x10, 0xc0), 90),
@@ -129,7 +134,7 @@ namespace NeonDriveSetup
         async Task Run(Action<bool, bool, bool> job)
         {
             bool w = cbWall.IsChecked == true, b = cbBox.IsChecked == true, st = cbStart.IsChecked == true;
-            useSeasons = rbSeasons.IsChecked == true; updating = false;
+            useSeasons = rbSeasons.IsChecked == true; updating = false; chooseScreens = cbScreens.IsChecked == true && b;
             install.IsEnabled = uninstall.IsEnabled = false;
             try { await Task.Run(() => job(w, b, st)); }
             catch (Exception ex) { Say("Erreur : " + ex.Message); }
@@ -186,6 +191,8 @@ namespace NeonDriveSetup
                 }
                 foreach (var res in Assembly.GetExecutingAssembly().GetManifestResourceNames())     // le jeu 3D (game-*.js)
                     if (res.StartsWith("wall.game-") || res == "wall.mqtt.min.js") Extract(res, Path.Combine(WallDir, res.Substring(5)));
+                Extract("commun.ecrans.js", Path.Combine(WallDir, "ecrans.js"));                    // mode « écrans choisis »
+                Extract("commun.ecrans.js", Path.Combine(SeasonsDir, "ecrans.js"));
 
                 string settings = Path.Combine(LivelyData, "Settings.json");
                 if (Process.GetProcessesByName("Lively").Length == 0)
@@ -195,16 +202,22 @@ namespace NeonDriveSetup
                 }
                 for (int i = 0; i < 40 && !File.Exists(settings); i++) Thread.Sleep(500);
 
-                // choix des écrans : fait à l'INSTALLATION (pas pendant les mises à jour), puis conservé
-                bool seas; bool[] full;
-                int mc = Math.Max(1, Monitors().Count);
-                if (updating) { full = LoadScreenCfg(out seas); if (full == null) seas = useSeasons; }
-                else { seas = useSeasons; full = (mc >= 2) ? Dispatcher.Invoke(() => AskMonitors(mc)) : null; SaveScreenCfg(seas, full ?? new[] { true }); }
+                // choix des écrans : fait à l'INSTALLATION (pas pendant les mises à jour), puis conservé.
+                // Les écrans sont reconnus par leur identifiant (pas leur numéro) : une tablette ou un écran virtuel
+                // qui va et vient ne décale rien. La page (ecrans.js) + la caisse appliquent le choix en direct.
+                ScreenCfg cfg;
+                if (updating) { cfg = LoadScreenCfg() ?? new ScreenCfg { Seasons = useSeasons }; }
+                else
+                {
+                    cfg = new ScreenCfg { Seasons = useSeasons };
+                    if (chooseScreens) { var old = LoadScreenCfg(); Dispatcher.Invoke(() => AskMonitors(cfg, old)); }
+                }
+                SaveScreenCfg(cfg);
+                bool seas = cfg.Seasons;
                 useSeasons = seas;                                                   // pour le message final
                 try { File.WriteAllText(Path.Combine(FixeDir, "theme.txt"), seas ? "seasons" : "neon", new UTF8Encoding(false)); } catch { }
 
-                bool perScreen = mc >= 2 && full != null && full.Any(v => !v);       // au moins un écran en fond fixe -> mode « par écran »
-                string arrange = (perScreen || mc <= 1) ? "0" : "1";                 // par écran, sinon étendu
+                string arrange = "1";                                                // toujours « étendu » : une seule scène sur les écrans animés
                 if (File.Exists(settings))
                 {
                     Say("Réglage de l'affichage…");
@@ -219,17 +232,7 @@ namespace NeonDriveSetup
                 }
                 Say("Application du fond d'écran…");
                 Thread.Sleep(1500);
-                string fullDir = seas ? SeasonsDir : WallDir;
-                if (perScreen)
-                {
-                    for (int i = 0; i < mc; i++)
-                    {
-                        bool f = (full != null && i < full.Length) ? full[i] : true;
-                        RunWait(lively, "setwp --file \"" + (f ? fullDir : FixeDir) + "\" --monitor " + i, 20000);
-                        Thread.Sleep(900);
-                    }
-                }
-                else RunWait(lively, "setwp --file \"" + fullDir + "\"", 20000);
+                RunWait(lively, "setwp --file \"" + (seas ? SeasonsDir : WallDir) + "\"", 20000);
             }
 
             if (box) StartBox();
@@ -265,66 +268,188 @@ namespace NeonDriveSetup
 
         // ------------------------------------------------------------ outils
         // ------------------------------------------------------------ écrans
+        // ecrans.json (v2) : {"v":2,"seasons":false,"mode":"choix","anime":["MSI3BB9"],"fixe":["PSCCDD0"],"autres":"fixe"}
+        // mode "tous" = fond animé partout ; "choix" = animé seulement sur « anime », fixe ailleurs.
+        // Les écrans sont reconnus par leur identifiant matériel (EDID), pas par leur numéro.
+        class ScreenCfg
+        {
+            public bool Seasons; public string Mode = "tous", Autres = "fixe";
+            public List<string> Anime = new List<string>(), Fixe = new List<string>();
+        }
+        class Mon { public string Id, Gdi, Name; public int X, Y, W, H; public bool Virtual, Primary; }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct DD { public int cb; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceString; public int StateFlags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceID; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceKey; }
         [StructLayout(LayoutKind.Sequential)] struct RECT { public int left, top, right, bottom; }
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct MI { public int cbSize; public RECT rcMonitor; public RECT rcWork; public int dwFlags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string szDevice; }
         delegate bool MonEnumProc(IntPtr h, IntPtr hdc, ref RECT r, IntPtr d);
         [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonEnumProc cb, IntPtr data);
-        static List<RECT> Monitors()
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool GetMonitorInfo(IntPtr h, ref MI mi);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplayDevices(string dev, int i, ref DD dd, int flags);
+        [DllImport("user32.dll")] static extern int GetDisplayConfigBufferSizes(uint flags, out uint paths, out uint modes);
+        [DllImport("user32.dll")] static extern int QueryDisplayConfig(uint flags, ref uint paths, IntPtr pathArr, ref uint modes, IntPtr modeArr, IntPtr topo);
+        [DllImport("user32.dll")] static extern int DisplayConfigGetDeviceInfo(IntPtr packet);
+
+        // écrans allumés, avec identifiant stable (même calcul que dans la caisse) et nom lisible
+        static List<Mon> Monitors()
         {
-            var list = new List<RECT>();
-            try { EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr h, IntPtr hdc, ref RECT r, IntPtr d) => { list.Add(r); return true; }, IntPtr.Zero); } catch { }
-            return list;
+            var adapters = new Dictionary<string, string>();
+            for (int i = 0; i < 32; i++) { var a = new DD(); a.cb = Marshal.SizeOf(a); if (!EnumDisplayDevices(null, i, ref a, 0)) break; adapters[a.DeviceName ?? ""] = a.DeviceString ?? ""; }
+            var names = FriendlyNames();
+            var list = new List<Mon>();
+            MonEnumProc cb = (IntPtr h, IntPtr hdc, ref RECT r, IntPtr d) =>
+            {
+                var mi = new MI(); mi.cbSize = Marshal.SizeOf(mi);
+                if (!GetMonitorInfo(h, ref mi)) return true;
+                var m = new Mon { Gdi = mi.szDevice ?? "", X = mi.rcMonitor.left, Y = mi.rcMonitor.top, W = mi.rcMonitor.right - mi.rcMonitor.left, H = mi.rcMonitor.bottom - mi.rcMonitor.top, Primary = (mi.dwFlags & 1) != 0 };
+                var dd = new DD(); dd.cb = Marshal.SizeOf(dd); string id = "";
+                if (EnumDisplayDevices(m.Gdi, 0, ref dd, 1) && dd.DeviceID != null) { var p = dd.DeviceID.Split('#'); if (p.Length > 1) id = p[1]; }
+                if (id == "") id = m.Gdi.Replace("\\\\.\\", "");
+                string ad; adapters.TryGetValue(m.Gdi, out ad);
+                m.Virtual = id.StartsWith("PSC") || (ad ?? "").IndexOf("virtual", StringComparison.OrdinalIgnoreCase) >= 0;
+                string nm; m.Name = names.TryGetValue(m.Gdi, out nm) && nm != "" ? nm : (m.Virtual ? "Écran virtuel" : id);
+                m.Id = id; list.Add(m); return true;
+            };
+            try { EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, cb, IntPtr.Zero); } catch { }
+            GC.KeepAlive(cb);
+            var seen = new Dictionary<string, int>();                          // deux écrans identiques : "ID", puis "ID#2"
+            foreach (var m in list.OrderBy(x => x.Gdi.Length).ThenBy(x => x.Gdi, StringComparer.Ordinal))
+            { int n; seen.TryGetValue(m.Id, out n); seen[m.Id] = n + 1; if (n > 0) m.Id += "#" + (n + 1); }
+            return list.OrderBy(x => x.X).ThenBy(x => x.Y).ToList();
         }
-        static void SaveScreenCfg(bool seasons, bool[] full)
+
+        // noms des écrans (EDID) via l'API CCD : « MSI G2412F », « N24F165 »…
+        static Dictionary<string, string> FriendlyNames()
+        {
+            var res = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            uint np, nm;
+            try { if (GetDisplayConfigBufferSizes(2, out np, out nm) != 0) return res; } catch { return res; }
+            IntPtr paths = Marshal.AllocHGlobal((int)np * 72), modes = Marshal.AllocHGlobal((int)nm * 64);
+            IntPtr src = Marshal.AllocHGlobal(84), tgt = Marshal.AllocHGlobal(420);
+            try
+            {
+                if (QueryDisplayConfig(2, ref np, paths, ref nm, modes, IntPtr.Zero) != 0) return res;
+                for (int i = 0; i < np; i++)
+                {
+                    IntPtr p = paths + i * 72;
+                    for (int b = 0; b < 84; b++) Marshal.WriteByte(src, b, 0);
+                    Marshal.WriteInt32(src, 0, 1); Marshal.WriteInt32(src, 4, 84);
+                    Marshal.WriteInt64(src, 8, Marshal.ReadInt64(p, 0)); Marshal.WriteInt32(src, 16, Marshal.ReadInt32(p, 8));
+                    if (DisplayConfigGetDeviceInfo(src) != 0) continue;
+                    string gdi = Marshal.PtrToStringUni(src + 20);
+                    for (int b = 0; b < 420; b++) Marshal.WriteByte(tgt, b, 0);
+                    Marshal.WriteInt32(tgt, 0, 2); Marshal.WriteInt32(tgt, 4, 420);
+                    Marshal.WriteInt64(tgt, 8, Marshal.ReadInt64(p, 20)); Marshal.WriteInt32(tgt, 16, Marshal.ReadInt32(p, 28));
+                    if (DisplayConfigGetDeviceInfo(tgt) != 0) continue;
+                    string name = Marshal.PtrToStringUni(tgt + 36);
+                    if (!string.IsNullOrEmpty(gdi) && !string.IsNullOrEmpty(name)) res[gdi] = name;
+                }
+            }
+            catch { }
+            finally { Marshal.FreeHGlobal(paths); Marshal.FreeHGlobal(modes); Marshal.FreeHGlobal(src); Marshal.FreeHGlobal(tgt); }
+            return res;
+        }
+
+        static string Q(IEnumerable<string> ids) { return string.Join(",", ids.Select(s => "\"" + s.Replace("\\", "").Replace("\"", "") + "\"")); }
+        static void SaveScreenCfg(ScreenCfg c)
         {
             try
             {
                 Directory.CreateDirectory(AppDir);
-                var sb = new StringBuilder("{\"seasons\":" + (seasons ? "true" : "false") + ",\"full\":[");
-                for (int i = 0; i < full.Length; i++) { if (i > 0) sb.Append(","); sb.Append(full[i] ? "true" : "false"); }
-                sb.Append("]}");
-                File.WriteAllText(ScreenCfg, sb.ToString(), new UTF8Encoding(false));
+                string j = "{\"v\":2,\"seasons\":" + (c.Seasons ? "true" : "false") + ",\"mode\":\"" + c.Mode + "\",\"anime\":[" + Q(c.Anime) + "],\"fixe\":[" + Q(c.Fixe) + "],\"autres\":\"" + c.Autres + "\"}";
+                File.WriteAllText(ScreenCfgFile, j, new UTF8Encoding(false));
             }
             catch { }
         }
-        static bool[] LoadScreenCfg(out bool seasons)
+        static List<string> Ids(string t, string key)
         {
-            seasons = false;
+            var l = new List<string>();
+            var m = Regex.Match(t, "\"" + key + "\"\\s*:\\s*\\[([^\\]]*)\\]");
+            if (m.Success) foreach (Match s in Regex.Matches(m.Groups[1].Value, "\"([^\"]+)\"")) l.Add(s.Groups[1].Value);
+            return l;
+        }
+        static ScreenCfg LoadScreenCfg()
+        {
             try
             {
-                if (!File.Exists(ScreenCfg)) return null;
-                string t = File.ReadAllText(ScreenCfg);
-                seasons = Regex.IsMatch(t, "\"seasons\"\\s*:\\s*true");
+                if (!File.Exists(ScreenCfgFile)) return null;
+                string t = File.ReadAllText(ScreenCfgFile);
+                var c = new ScreenCfg { Seasons = Regex.IsMatch(t, "\"seasons\"\\s*:\\s*true") };
+                var mm = Regex.Match(t, "\"mode\"\\s*:\\s*\"(\\w+)\"");
+                if (mm.Success)
+                {
+                    c.Mode = mm.Groups[1].Value;
+                    var ma = Regex.Match(t, "\"autres\"\\s*:\\s*\"(\\w+)\""); if (ma.Success) c.Autres = ma.Groups[1].Value;
+                    c.Anime = Ids(t, "anime"); c.Fixe = Ids(t, "fixe");
+                    return c;
+                }
+                // ancien format (v2.17) : "full":[true,false…] par numéro d'écran -> converti en identifiants
                 var m = Regex.Match(t, "\"full\"\\s*:\\s*\\[([^\\]]*)\\]");
-                if (!m.Success) return null;
-                var parts = m.Groups[1].Value.Split(',');
-                if (parts.Length == 1 && parts[0].Trim() == "") return null;
-                var b = new bool[parts.Length];
-                for (int i = 0; i < parts.Length; i++) b[i] = parts[i].Trim().StartsWith("t");
-                return b;
+                if (m.Success)
+                {
+                    var parts = m.Groups[1].Value.Split(',').Select(s => s.Trim()).Where(s => s != "").ToArray();
+                    if (parts.Any(s => !s.StartsWith("t")))
+                    {
+                        var raw = new List<string>();      // ordre d'origine (EnumDisplayMonitors), comme en v2.17
+                        var mons = Monitors();
+                        var order = new List<RECT>();
+                        try { EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr h, IntPtr hdc, ref RECT r, IntPtr d) => { order.Add(r); return true; }, IntPtr.Zero); } catch { }
+                        for (int i = 0; i < order.Count && i < parts.Length; i++)
+                        {
+                            var mon = mons.FirstOrDefault(x => x.X == order[i].left && x.Y == order[i].top);
+                            if (mon == null) continue;
+                            if (parts[i].StartsWith("t")) c.Anime.Add(mon.Id); else c.Fixe.Add(mon.Id);
+                        }
+                        if (c.Anime.Count > 0) c.Mode = "choix";
+                    }
+                }
+                return c;
             }
             catch { return null; }
         }
-        bool[] AskMonitors(int n)
+        static string SavedMode() { var c = LoadScreenCfg(); return c == null ? "tous" : c.Mode; }
+
+        // fenêtre « quels écrans ? » (installation manuelle seulement)
+        void AskMonitors(ScreenCfg cfg, ScreenCfg old)
         {
-            var full = new bool[n]; for (int i = 0; i < n; i++) full[i] = true;
             var mons = Monitors();
-            var dlg = new Window { Title = "Neon Drive — Écrans", Width = 470, Height = 150 + n * 44, ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = this, Background = new SolidColorBrush(Color.FromRgb(0x10, 0x05, 0x28)), FontFamily = new FontFamily("Bahnschrift, Segoe UI") };
+            int n = mons.Count;
+            var dlg = new Window { Title = "Neon Drive — Écrans", Width = 520, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = this, Background = new SolidColorBrush(Color.FromRgb(0x10, 0x05, 0x28)), FontFamily = new FontFamily("Bahnschrift, Segoe UI") };
+            var sub = new SolidColorBrush(Color.FromRgb(0xa9, 0x98, 0xd8));
             var sp = new StackPanel { Margin = new Thickness(22) };
-            sp.Children.Add(new TextBlock { Text = "Sur quels écrans mettre le fond d'écran COMPLET ?", Foreground = Brushes.White, FontSize = 15, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-            sp.Children.Add(new TextBlock { Text = "Les écrans décochés auront un fond minimaliste FIXE, assorti au thème. (Choisi une seule fois : les mises à jour le garderont.)", Foreground = new SolidColorBrush(Color.FromRgb(0xa9, 0x98, 0xd8)), FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 12) });
+            sp.Children.Add(new TextBlock { Text = "Sur quels écrans mettre le fond ANIMÉ ?", Foreground = Brushes.White, FontSize = 16, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+            sp.Children.Add(new TextBlock { Text = "Les écrans cochés partagent une seule scène animée. Les autres ont un fond FIXE assorti (avec l'horloge). Ce choix est gardé : les mises à jour ne redemandent rien.", Foreground = sub, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 12) });
             var boxes = new CheckBox[n];
             for (int i = 0; i < n; i++)
             {
-                string lab = "Écran " + (i + 1);
-                if (i < mons.Count) { var r = mons[i]; lab += "   —   " + (r.right - r.left) + "×" + (r.bottom - r.top) + ((r.left == 0 && r.top == 0) ? "   (principal)" : ""); }
-                boxes[i] = new CheckBox { Content = lab, IsChecked = true, Foreground = Brushes.White, FontSize = 14, Margin = new Thickness(0, 5, 0, 5) };
+                var m = mons[i];
+                bool on = old != null && old.Mode == "choix" ? (old.Anime.Contains(m.Id) || (!old.Fixe.Contains(m.Id) && !m.Virtual && old.Autres != "fixe")) : !m.Virtual;
+                var lab = new StackPanel();
+                lab.Children.Add(new TextBlock { Text = m.Name, Foreground = Brushes.White, FontSize = 14, FontWeight = FontWeights.SemiBold });
+                lab.Children.Add(new TextBlock { Text = m.W + "×" + m.H + (m.Primary ? "  ·  principal" : "") + (m.Virtual ? "  ·  virtuel (tablette…)" : ""), Foreground = sub, FontSize = 12 });
+                boxes[i] = new CheckBox { Content = lab, IsChecked = on, Margin = new Thickness(0, 5, 0, 5), VerticalContentAlignment = VerticalAlignment.Center };
                 sp.Children.Add(boxes[i]);
             }
+            var later = new CheckBox { IsChecked = old == null || old.Autres == "fixe", Margin = new Thickness(0, 12, 0, 0),
+                Content = new TextBlock { Text = "Écrans branchés plus tard (tablette, vidéoprojecteur…) : fond fixe", Foreground = sub, FontSize = 12, TextWrapping = TextWrapping.Wrap, Width = 420 } };
+            sp.Children.Add(later);
             var ok = new Button { Content = "Valider", Height = 40, Margin = new Thickness(0, 14, 0, 0), Foreground = Brushes.White, Background = new SolidColorBrush(Color.FromRgb(0x5a, 0x10, 0xc0)), BorderBrush = new SolidColorBrush(Color.FromRgb(0, 229, 255)), BorderThickness = new Thickness(1.5), Cursor = System.Windows.Input.Cursors.Hand };
-            ok.Click += (s, e) => { for (int i = 0; i < n; i++) full[i] = boxes[i].IsChecked == true; dlg.DialogResult = true; };
-            sp.Children.Add(ok); dlg.Content = sp; dlg.ShowDialog();
-            if (!full.Any(v => v)) full[0] = true;        // au moins un écran complet
-            return full;
+            ok.Click += (s, e) => dlg.DialogResult = true;
+            sp.Children.Add(ok); dlg.Content = sp;
+            bool done = dlg.ShowDialog() == true;
+            cfg.Mode = "choix"; cfg.Autres = later.IsChecked == true ? "fixe" : "anime";
+            for (int i = 0; i < n; i++)
+            {
+                bool on = done ? boxes[i].IsChecked == true : !mons[i].Virtual;     // fenêtre fermée : réglage conseillé
+                (on ? cfg.Anime : cfg.Fixe).Add(mons[i].Id);
+            }
+            if (old != null)                                                        // écrans absents aujourd'hui : on garde leur ancien choix
+            {
+                foreach (var id in old.Anime) if (!cfg.Anime.Contains(id) && !cfg.Fixe.Contains(id)) cfg.Anime.Add(id);
+                foreach (var id in old.Fixe) if (!cfg.Anime.Contains(id) && !cfg.Fixe.Contains(id)) cfg.Fixe.Add(id);
+            }
+            if (cfg.Anime.Count == 0 && n > 0) { cfg.Anime.Add(mons[0].Id); cfg.Fixe.Remove(mons[0].Id); }   // au moins un écran animé
         }
 
         static string FindLively()

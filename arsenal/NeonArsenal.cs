@@ -1105,6 +1105,12 @@ namespace NeonArsenal
                             SaveStore.Write(reqBody);
                             resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" + head + "Content-Length: 2\r\n\r\n{}";
                         }
+                        else if (req.StartsWith("GET /screens"))
+                        {   // mode "ecrans choisis" : ou sont les ecrans, lesquels sont animes / fixes
+                            string sj = Ecrans.Json(); var sb2 = System.Text.Encoding.UTF8.GetBytes(sj);
+                            resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" + head + "Content-Length: " + sb2.Length + "\r\n\r\n";
+                            var sh2 = System.Text.Encoding.ASCII.GetBytes(resp); ns.Write(sh2, 0, sh2.Length); ns.Write(sb2, 0, sb2.Length); continue;
+                        }
                         else if (req.StartsWith("GET /game"))
                         {   // le jeu 3D du fond d'Ã©cran est lancÃ© (signal toutes les secondes) : la caisse se cache
                             System.Threading.Interlocked.Exchange(ref GameUntil, req.Contains("on=1") ? DateTime.UtcNow.AddSeconds(4).Ticks : 0);
@@ -1210,7 +1216,7 @@ namespace NeonArsenal
     // mise Ã  jour (il ferme et efface l'ancienne version, puis met la nouvelle).
     public static class Updater
     {
-        public const string Version = "2.17.0";
+        public const string Version = "2.18.0";
         const string Repo = "Nathou123058/neon-drive";
         static volatile string latest, notes = "", state = "";
         static string dismissed;
@@ -1354,6 +1360,99 @@ namespace NeonArsenal
                 new BoxWindow(args.Contains("--no-hide")).Show();
                 app.Run();
             }
+        }
+    }
+
+    // ------------------------------------------------------------------ ecrans : anime / fixe (mode "ecrans choisis")
+    // Le choix est fait a l'installation et garde dans %LOCALAPPDATA%\NeonDrive\ecrans.json :
+    // {"v":2,"seasons":false,"mode":"choix","anime":["MSI3BB9","NIT2380"],"fixe":["PSCCDD0"],"autres":"fixe"}
+    // Les ecrans sont reconnus par leur identifiant materiel (pas par numero) : une tablette / un ecran virtuel
+    // qui apparait ou disparait ne decale rien.
+    static class Ecrans
+    {
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct DD { public int cb; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceString; public int StateFlags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceID; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceKey; }
+        [StructLayout(LayoutKind.Sequential)] struct RC { public int l, t, r, b; }
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct MI { public int cbSize; public RC rcMonitor; public RC rcWork; public int dwFlags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string szDevice; }
+        delegate bool MonProc(IntPtr h, IntPtr dc, ref RC r, IntPtr d);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplayDevices(string dev, int i, ref DD dd, int flags);
+        [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonProc cb, IntPtr d);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool GetMonitorInfo(IntPtr h, ref MI mi);
+
+        class Mon { public string Id, Gdi; public int X, Y, W, H; public bool Virtual, Full; }
+
+        static List<Mon> List()
+        {
+            var adapters = new Dictionary<string, string>();
+            for (int i = 0; i < 32; i++) { var a = new DD(); a.cb = Marshal.SizeOf(a); if (!EnumDisplayDevices(null, i, ref a, 0)) break; adapters[a.DeviceName ?? ""] = a.DeviceString ?? ""; }
+            var list = new List<Mon>();
+            MonProc cb = (IntPtr h, IntPtr dc, ref RC r, IntPtr d) =>
+            {
+                var mi = new MI(); mi.cbSize = Marshal.SizeOf(mi);
+                if (!GetMonitorInfo(h, ref mi)) return true;
+                var m = new Mon { Gdi = mi.szDevice ?? "", X = mi.rcMonitor.l, Y = mi.rcMonitor.t, W = mi.rcMonitor.r - mi.rcMonitor.l, H = mi.rcMonitor.b - mi.rcMonitor.t };
+                var dd = new DD(); dd.cb = Marshal.SizeOf(dd); string id = "";
+                if (EnumDisplayDevices(m.Gdi, 0, ref dd, 1) && dd.DeviceID != null) { var p = dd.DeviceID.Split('#'); if (p.Length > 1) id = p[1]; }
+                if (id == "") id = m.Gdi.Replace(@"\\.\", "");
+                string ad; adapters.TryGetValue(m.Gdi, out ad);
+                m.Virtual = id.StartsWith("PSC") || (ad ?? "").IndexOf("virtual", StringComparison.OrdinalIgnoreCase) >= 0;
+                m.Id = id; list.Add(m); return true;
+            };
+            try { EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, cb, IntPtr.Zero); } catch { }
+            GC.KeepAlive(cb);
+            var seen = new Dictionary<string, int>();                      // deux ecrans identiques : "ID", puis "ID#2"
+            foreach (var m in list.OrderBy(x => x.Gdi.Length).ThenBy(x => x.Gdi, StringComparer.Ordinal))
+            { int n; seen.TryGetValue(m.Id, out n); seen[m.Id] = n + 1; if (n > 0) m.Id += "#" + (n + 1); }
+            return list;
+        }
+
+        static DateTime stamp = DateTime.MinValue.AddDays(1);
+        static string mode = "tous", autres = "fixe";
+        static HashSet<string> anime = new HashSet<string>(), fixe = new HashSet<string>();
+        static HashSet<string> Ids(string json, string key)
+        {
+            var hs = new HashSet<string>();
+            var m = System.Text.RegularExpressions.Regex.Match(json, "\"" + key + "\"\\s*:\\s*\\[([^\\]]*)\\]");
+            if (m.Success) foreach (System.Text.RegularExpressions.Match s in System.Text.RegularExpressions.Regex.Matches(m.Groups[1].Value, "\"([^\"]+)\"")) hs.Add(s.Groups[1].Value);
+            return hs;
+        }
+        static void Load()
+        {
+            string f = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NeonDrive", "ecrans.json");
+            DateTime t = File.Exists(f) ? File.GetLastWriteTimeUtc(f) : DateTime.MinValue;
+            if (t == stamp) return;
+            stamp = t; mode = "tous"; autres = "fixe"; anime = new HashSet<string>(); fixe = new HashSet<string>();
+            try
+            {
+                if (!File.Exists(f)) return;
+                string s = File.ReadAllText(f);
+                var mm = System.Text.RegularExpressions.Regex.Match(s, "\"mode\"\\s*:\\s*\"(\\w+)\""); if (mm.Success) mode = mm.Groups[1].Value;
+                var ma = System.Text.RegularExpressions.Regex.Match(s, "\"autres\"\\s*:\\s*\"(\\w+)\""); if (ma.Success) autres = ma.Groups[1].Value;
+                anime = Ids(s, "anime"); fixe = Ids(s, "fixe");
+            }
+            catch { }
+        }
+
+        public static string Json()
+        {
+            List<Mon> l;
+            try { Load(); l = List(); } catch { return "{\"mons\":[]}"; }
+            if (l.Count == 0) return "{\"mons\":[]}";
+            bool choix = mode == "choix";
+            foreach (var m in l) m.Full = !choix || anime.Contains(m.Id) || (!fixe.Contains(m.Id) && autres != "fixe");
+            if (!l.Any(m => m.Full)) foreach (var m in l) m.Full = true;     // jamais tout en fixe
+            int x0 = l.Min(m => m.X), y0 = l.Min(m => m.Y), x1 = l.Max(m => m.X + m.W), y1 = l.Max(m => m.Y + m.H);
+            var sb = new System.Text.StringBuilder();
+            sb.Append("{\"mode\":\"").Append(choix ? "choix" : "tous").Append("\",\"vw\":").Append(x1 - x0).Append(",\"vh\":").Append(y1 - y0).Append(",\"mons\":[");
+            for (int i = 0; i < l.Count; i++)
+            {
+                var m = l[i]; if (i > 0) sb.Append(',');
+                sb.Append("{\"id\":\"").Append(m.Id.Replace("\\", "").Replace("\"", "")).Append("\",\"x\":").Append(m.X - x0).Append(",\"y\":").Append(m.Y - y0)
+                  .Append(",\"w\":").Append(m.W).Append(",\"h\":").Append(m.H).Append(",\"full\":").Append(m.Full ? "true" : "false")
+                  .Append(",\"virtuel\":").Append(m.Virtual ? "true" : "false").Append('}');
+            }
+            return sb.Append("]}").ToString();
         }
     }
 }
