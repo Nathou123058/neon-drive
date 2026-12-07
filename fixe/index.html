@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Neon Drive — Fixe</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#07021a}
+  #c{display:block;width:100vw;height:100vh}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+/* Fond d'écran MINIMALISTE et TOTALEMENT FIXE (aucune animation).
+   Thème choisi à l'installation via theme.txt ("neon" ou "seasons").
+   - neon    : scène synthwave fixe (soleil rétro, grille, étoiles, NEON DRIVE)
+   - seasons : couleur douce de la saison en cours + icône + nom (fixe) */
+const cv = document.getElementById("c"), x = cv.getContext("2d");
+let THEME = "neon";
+
+function season() {
+  const m = new Date().getMonth();                       // 0 = janvier
+  if (m === 11 || m <= 1) return { key: "hiver", name: "HIVER", icon: "❄", top: "#0a1730", bot: "#5b7fb0", glow: "#bfe0ff" };
+  if (m <= 4) return { key: "printemps", name: "PRINTEMPS", icon: "🌸", top: "#163a1a", bot: "#7fc27a", glow: "#eaffd0" };
+  if (m <= 7) return { key: "ete", name: "ÉTÉ", icon: "☀", top: "#1e6fb0", bot: "#ffd36a", glow: "#fff2c0" };
+  return { key: "automne", name: "AUTOMNE", icon: "🍂", top: "#2c160a", bot: "#c57a2e", glow: "#ffd9a0" };
+}
+function clear(w, h, a, b) { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, a); g.addColorStop(1, b); x.fillStyle = g; x.fillRect(0, 0, w, h); }
+
+function drawNeon(w, h) {
+  clear(w, h, "#0b0220", "#07021a");
+  const cx = w / 2, hz = h * .62;                         // ligne d'horizon
+  // soleil rétro
+  const sr = Math.min(w, h) * .17, sy = hz - sr * .55;
+  const sg = x.createLinearGradient(0, sy - sr, 0, sy + sr); sg.addColorStop(0, "#ffd36a"); sg.addColorStop(.5, "#ff5aa0"); sg.addColorStop(1, "#b02cff");
+  x.save(); x.beginPath(); x.arc(cx, sy, sr, 0, 7); x.clip(); x.fillStyle = sg; x.fillRect(cx - sr, sy - sr, sr * 2, sr * 2);
+  x.fillStyle = "#0b0220"; for (let i = 0; i < 7; i++) { const yy = sy + sr * (i / 7) * .95; x.fillRect(cx - sr, yy + i * 1.5, sr * 2, 3 + i * 1.3); } x.restore();
+  // étoiles fixes
+  x.fillStyle = "#cfe8ff"; const rnd = (s => () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)(7);
+  for (let i = 0; i < 90; i++) { const px = rnd() * w, py = rnd() * hz * .9; x.globalAlpha = .3 + rnd() * .6; x.fillRect(px, py, 1.6, 1.6); } x.globalAlpha = 1;
+  // horizon lumineux
+  x.strokeStyle = "rgba(0,229,255,.9)"; x.lineWidth = 2; x.beginPath(); x.moveTo(0, hz); x.lineTo(w, hz); x.stroke();
+  // grille en perspective (fixe)
+  x.strokeStyle = "rgba(176,38,255,.55)"; x.lineWidth = 1.5;
+  for (let i = -10; i <= 10; i++) { x.beginPath(); x.moveTo(cx + i * (w * .05), hz); x.lineTo(cx + i * (w * .55), h); x.stroke(); }
+  for (let j = 1; j <= 9; j++) { const t = j / 9, yy = hz + (h - hz) * t * t; x.beginPath(); x.moveTo(0, yy); x.lineTo(w, yy); x.globalAlpha = .55 - t * .3; x.stroke(); } x.globalAlpha = 1;
+  // mot-clé
+  x.textAlign = "center"; x.font = "600 " + Math.round(Math.min(w, h) * .075) + "px Bahnschrift, Segoe UI, sans-serif";
+  x.shadowColor = "#b026ff"; x.shadowBlur = 24; x.fillStyle = "rgba(255,255,255,.92)"; x.fillText("NEON DRIVE", cx, hz - sr * 1.65); x.shadowBlur = 0;
+  x.font = "400 " + Math.round(Math.min(w, h) * .022) + "px Bahnschrift, Segoe UI, sans-serif"; x.fillStyle = "rgba(0,229,255,.7)"; x.fillText("· · ·", cx, hz - sr * 1.2);
+}
+function drawSeason(w, h) {
+  const s = season(); clear(w, h, s.top, s.bot);
+  // halo doux
+  const r = Math.min(w, h) * .5, g = x.createRadialGradient(w / 2, h * .42, 0, w / 2, h * .42, r);
+  g.addColorStop(0, s.glow + ""); g.addColorStop(0, "rgba(255,255,255,.18)"); g.addColorStop(1, "rgba(255,255,255,0)");
+  x.fillStyle = g; x.beginPath(); x.arc(w / 2, h * .42, r, 0, 7); x.fill();
+  x.textAlign = "center"; x.textBaseline = "middle";
+  x.shadowColor = "rgba(0,0,0,.35)"; x.shadowBlur = 18;
+  x.font = Math.round(Math.min(w, h) * .26) + "px Segoe UI Emoji, sans-serif"; x.fillText(s.icon, w / 2, h * .42);
+  x.font = "600 " + Math.round(Math.min(w, h) * .07) + "px Bahnschrift, Segoe UI, sans-serif"; x.fillStyle = "rgba(255,255,255,.95)"; x.fillText(s.name, w / 2, h * .74);
+  x.shadowBlur = 0; x.textBaseline = "alphabetic";
+}
+function render() {
+  const w = cv.width = innerWidth, h = cv.height = innerHeight;
+  if (THEME === "seasons") drawSeason(w, h); else drawNeon(w, h);
+}
+addEventListener("resize", render);
+// lire le thème choisi à l'installation puis dessiner UNE fois
+fetch("theme.txt", { cache: "no-store" }).then(r => r.ok ? r.text() : "").then(t => { if ((t || "").trim().toLowerCase().indexOf("season") === 0 || (t || "").trim().toLowerCase() === "seasons") THEME = "seasons"; render(); }).catch(render);
+render();
+</script>
+</body>
+</html>

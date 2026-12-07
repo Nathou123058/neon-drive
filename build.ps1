@@ -27,6 +27,7 @@ $res = @("/resource:$dist\NeonArsenal.exe,NeonArsenal.exe")
 foreach ($f in "index.html", "LivelyInfo.json", "LivelyProperties.json", "thumbnail.jpg") {
     $res += "/resource:$root\wallpaper\$f,wall.$f"
     $res += "/resource:$root\saisons\$f,saisons.$f"
+    $res += "/resource:$root\fixe\$f,fixe.$f"
 }
 foreach ($f in Get-ChildItem "$root\wallpaper\game-*.js") { $res += "/resource:$($f.FullName),wall.$($f.Name)" }   # le jeu 3D
 $res += "/resource:$root\wallpaper\mqtt.min.js,wall.mqtt.min.js"   # librairie réseau (multijoueur)

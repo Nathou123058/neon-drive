@@ -1,5 +1,6 @@
 // Neon Drive — installateur : fond d'écran animé (Lively Wallpaper) + caisse Neon Arsenal.
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -40,7 +41,9 @@ namespace NeonDriveSetup
         static string LivelyData { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Lively Wallpaper"); } }
         static string WallDir { get { return Path.Combine(LivelyData, "Library", "wallpapers", "NeonDrive"); } }
         static string SeasonsDir { get { return Path.Combine(LivelyData, "Library", "wallpapers", "QuatreSaisons"); } }
-        bool useSeasons;
+        static string FixeDir { get { return Path.Combine(LivelyData, "Library", "wallpapers", "FondFixe"); } }
+        static string ScreenCfg { get { return Path.Combine(AppDir, "ecrans.json"); } }
+        bool useSeasons; bool updating;
         static string StartupLnk { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "Neon Arsenal.lnk"); } }
 
         public SetupWindow()
@@ -115,7 +118,7 @@ namespace NeonDriveSetup
         {
             Loaded += async (s, e) =>
             {
-                install.IsEnabled = uninstall.IsEnabled = false; useSeasons = false;
+                install.IsEnabled = uninstall.IsEnabled = false; useSeasons = false; updating = true;
                 Say("Mise à jour de Neon Drive…");
                 try { await Task.Run(() => Install(true, true, File.Exists(StartupLnk))); Say("Mise à jour terminée ! Neon Drive est à jour."); }
                 catch (Exception ex) { Say("Erreur pendant la mise à jour : " + ex.Message); }
@@ -126,7 +129,7 @@ namespace NeonDriveSetup
         async Task Run(Action<bool, bool, bool> job)
         {
             bool w = cbWall.IsChecked == true, b = cbBox.IsChecked == true, st = cbStart.IsChecked == true;
-            useSeasons = rbSeasons.IsChecked == true;
+            useSeasons = rbSeasons.IsChecked == true; updating = false;
             install.IsEnabled = uninstall.IsEnabled = false;
             try { await Task.Run(() => job(w, b, st)); }
             catch (Exception ex) { Say("Erreur : " + ex.Message); }
@@ -171,14 +174,15 @@ namespace NeonDriveSetup
                     RunWait(lively, "closewp --monitor -1", 15000);
                     Thread.Sleep(3000);
                 }
-                foreach (var d in new[] { WallDir, SeasonsDir })
+                foreach (var d in new[] { WallDir, SeasonsDir, FixeDir })
                     for (int t = 0; t < 5 && Directory.Exists(d); t++) { try { Directory.Delete(d, true); } catch { Thread.Sleep(1000); } }
                 Say("Copie des fonds d'écran…");
-                Directory.CreateDirectory(WallDir); Directory.CreateDirectory(SeasonsDir);
+                Directory.CreateDirectory(WallDir); Directory.CreateDirectory(SeasonsDir); Directory.CreateDirectory(FixeDir);
                 foreach (var f in new[] { "index.html", "LivelyInfo.json", "LivelyProperties.json", "thumbnail.jpg" })
                 {
                     Extract("wall." + f, Path.Combine(WallDir, f));
                     Extract("saisons." + f, Path.Combine(SeasonsDir, f));
+                    Extract("fixe." + f, Path.Combine(FixeDir, f));
                 }
                 foreach (var res in Assembly.GetExecutingAssembly().GetManifestResourceNames())     // le jeu 3D (game-*.js)
                     if (res.StartsWith("wall.game-") || res == "wall.mqtt.min.js") Extract(res, Path.Combine(WallDir, res.Substring(5)));
@@ -191,22 +195,41 @@ namespace NeonDriveSetup
                 }
                 for (int i = 0; i < 40 && !File.Exists(settings); i++) Thread.Sleep(500);
 
-                // 2 écrans ou plus : une seule image étendue sur tous les écrans
-                if (SystemParameters.VirtualScreenWidth > SystemParameters.PrimaryScreenWidth * 1.5 && File.Exists(settings))
+                // choix des écrans : fait à l'INSTALLATION (pas pendant les mises à jour), puis conservé
+                bool seas; bool[] full;
+                int mc = Math.Max(1, Monitors().Count);
+                if (updating) { full = LoadScreenCfg(out seas); if (full == null) seas = useSeasons; }
+                else { seas = useSeasons; full = (mc >= 2) ? Dispatcher.Invoke(() => AskMonitors(mc)) : null; SaveScreenCfg(seas, full ?? new[] { true }); }
+                useSeasons = seas;                                                   // pour le message final
+                try { File.WriteAllText(Path.Combine(FixeDir, "theme.txt"), seas ? "seasons" : "neon", new UTF8Encoding(false)); } catch { }
+
+                bool perScreen = mc >= 2 && full != null && full.Any(v => !v);       // au moins un écran en fond fixe -> mode « par écran »
+                string arrange = (perScreen || mc <= 1) ? "0" : "1";                 // par écran, sinon étendu
+                if (File.Exists(settings))
                 {
-                    Say("Réglage du mode « étendu » sur tous tes écrans…");
-                    Thread.Sleep(2000);
+                    Say("Réglage de l'affichage…");
+                    Thread.Sleep(1500);
                     foreach (var n in new[] { "Lively.UI.WinUI", "Lively" }) Kill(n);
                     Thread.Sleep(1500);
                     string json = File.ReadAllText(settings).TrimStart('﻿');
-                    json = Regex.Replace(json, "\"WallpaperArrangement\"\\s*:\\s*\\d+", "\"WallpaperArrangement\": 1");
+                    json = Regex.Replace(json, "\"WallpaperArrangement\"\\s*:\\s*\\d+", "\"WallpaperArrangement\": " + arrange);
                     File.WriteAllText(settings, json, new UTF8Encoding(false));
                     Process.Start(new ProcessStartInfo(lively) { UseShellExecute = true });
                     Thread.Sleep(5000);
                 }
                 Say("Application du fond d'écran…");
                 Thread.Sleep(1500);
-                RunWait(lively, "setwp --file \"" + (useSeasons ? SeasonsDir : WallDir) + "\"", 20000);
+                string fullDir = seas ? SeasonsDir : WallDir;
+                if (perScreen)
+                {
+                    for (int i = 0; i < mc; i++)
+                    {
+                        bool f = (full != null && i < full.Length) ? full[i] : true;
+                        RunWait(lively, "setwp --file \"" + (f ? fullDir : FixeDir) + "\" --monitor " + i, 20000);
+                        Thread.Sleep(900);
+                    }
+                }
+                else RunWait(lively, "setwp --file \"" + fullDir + "\"", 20000);
             }
 
             if (box) StartBox();
@@ -241,6 +264,69 @@ namespace NeonDriveSetup
         }
 
         // ------------------------------------------------------------ outils
+        // ------------------------------------------------------------ écrans
+        [StructLayout(LayoutKind.Sequential)] struct RECT { public int left, top, right, bottom; }
+        delegate bool MonEnumProc(IntPtr h, IntPtr hdc, ref RECT r, IntPtr d);
+        [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonEnumProc cb, IntPtr data);
+        static List<RECT> Monitors()
+        {
+            var list = new List<RECT>();
+            try { EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr h, IntPtr hdc, ref RECT r, IntPtr d) => { list.Add(r); return true; }, IntPtr.Zero); } catch { }
+            return list;
+        }
+        static void SaveScreenCfg(bool seasons, bool[] full)
+        {
+            try
+            {
+                Directory.CreateDirectory(AppDir);
+                var sb = new StringBuilder("{\"seasons\":" + (seasons ? "true" : "false") + ",\"full\":[");
+                for (int i = 0; i < full.Length; i++) { if (i > 0) sb.Append(","); sb.Append(full[i] ? "true" : "false"); }
+                sb.Append("]}");
+                File.WriteAllText(ScreenCfg, sb.ToString(), new UTF8Encoding(false));
+            }
+            catch { }
+        }
+        static bool[] LoadScreenCfg(out bool seasons)
+        {
+            seasons = false;
+            try
+            {
+                if (!File.Exists(ScreenCfg)) return null;
+                string t = File.ReadAllText(ScreenCfg);
+                seasons = Regex.IsMatch(t, "\"seasons\"\\s*:\\s*true");
+                var m = Regex.Match(t, "\"full\"\\s*:\\s*\\[([^\\]]*)\\]");
+                if (!m.Success) return null;
+                var parts = m.Groups[1].Value.Split(',');
+                if (parts.Length == 1 && parts[0].Trim() == "") return null;
+                var b = new bool[parts.Length];
+                for (int i = 0; i < parts.Length; i++) b[i] = parts[i].Trim().StartsWith("t");
+                return b;
+            }
+            catch { return null; }
+        }
+        bool[] AskMonitors(int n)
+        {
+            var full = new bool[n]; for (int i = 0; i < n; i++) full[i] = true;
+            var mons = Monitors();
+            var dlg = new Window { Title = "Neon Drive — Écrans", Width = 470, Height = 150 + n * 44, ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = this, Background = new SolidColorBrush(Color.FromRgb(0x10, 0x05, 0x28)), FontFamily = new FontFamily("Bahnschrift, Segoe UI") };
+            var sp = new StackPanel { Margin = new Thickness(22) };
+            sp.Children.Add(new TextBlock { Text = "Sur quels écrans mettre le fond d'écran COMPLET ?", Foreground = Brushes.White, FontSize = 15, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+            sp.Children.Add(new TextBlock { Text = "Les écrans décochés auront un fond minimaliste FIXE, assorti au thème. (Choisi une seule fois : les mises à jour le garderont.)", Foreground = new SolidColorBrush(Color.FromRgb(0xa9, 0x98, 0xd8)), FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 12) });
+            var boxes = new CheckBox[n];
+            for (int i = 0; i < n; i++)
+            {
+                string lab = "Écran " + (i + 1);
+                if (i < mons.Count) { var r = mons[i]; lab += "   —   " + (r.right - r.left) + "×" + (r.bottom - r.top) + ((r.left == 0 && r.top == 0) ? "   (principal)" : ""); }
+                boxes[i] = new CheckBox { Content = lab, IsChecked = true, Foreground = Brushes.White, FontSize = 14, Margin = new Thickness(0, 5, 0, 5) };
+                sp.Children.Add(boxes[i]);
+            }
+            var ok = new Button { Content = "Valider", Height = 40, Margin = new Thickness(0, 14, 0, 0), Foreground = Brushes.White, Background = new SolidColorBrush(Color.FromRgb(0x5a, 0x10, 0xc0)), BorderBrush = new SolidColorBrush(Color.FromRgb(0, 229, 255)), BorderThickness = new Thickness(1.5), Cursor = System.Windows.Input.Cursors.Hand };
+            ok.Click += (s, e) => { for (int i = 0; i < n; i++) full[i] = boxes[i].IsChecked == true; dlg.DialogResult = true; };
+            sp.Children.Add(ok); dlg.Content = sp; dlg.ShowDialog();
+            if (!full.Any(v => v)) full[0] = true;        // au moins un écran complet
+            return full;
+        }
+
         static string FindLively()
         {
             var cands = new[]
